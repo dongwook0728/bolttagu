@@ -26,6 +26,7 @@ export const els = {
   busy: $('busy'),
   busyText: $('busyText'),
   toast: $('toast'),
+  touchHint: $('touchHint'),
 };
 
 /** 화면 모드 전환: 'pick'(사진 고르기) | 'play'(놀기) | 'manual'(직접 지정) */
@@ -55,6 +56,31 @@ export function toast(text, ms = 2600) {
   els.toast.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => els.toast.classList.remove('on'), ms);
+}
+
+let hintTimer = 0;
+/**
+ * 볼 위에 '잡고 당기는' 손가락 안내를 잠깐 보여준다 (약 3초, 두 번 당기는 모습)
+ * @param {number} x 사진 영역 안에서의 위치 (css px)
+ * @param {number} y
+ * @param {1|-1} dir 당기는 방향 (1 = 오른쪽, −1 = 왼쪽)
+ */
+export function showTouchHint(x, y, dir) {
+  const el = els.touchHint;
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  el.style.setProperty('--dir', String(dir));
+  // 애니메이션을 처음부터 다시 시작하려면 한 번 껐다가 켠다
+  el.classList.remove('on');
+  void el.offsetWidth;
+  el.classList.add('on');
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(hideTouchHint, 3200);
+}
+
+export function hideTouchHint() {
+  clearTimeout(hintTimer);
+  els.touchHint.classList.remove('on');
 }
 
 /** 점 보이기/숨기기 버튼 글자 */

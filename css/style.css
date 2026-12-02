@@ -1,27 +1,38 @@
 /* =============================================================
    볼따구 스타일
    색은 아래 변수(토큰)에 모아두고 이름으로 가져다 쓴다.
-   → 7단계 디자인 마무리 때 여기 값만 바꾸면 전체 분위기가 바뀐다.
+   → 여기 값만 바꾸면 전체 분위기가 바뀐다.
+   글꼴: 주아(Jua, 우아한형제들, OFL 무료 글꼴) — 동글동글한 한글 글꼴.
+         index.html 에서 Google Fonts 로 불러온다(필요한 글자 묶음만 받음). 못 받으면 기본 글꼴로 보인다.
    ============================================================= */
 :root {
-  --pink: #ffd6e3;      /* 연분홍 */
-  --pink-deep: #ff8fb1; /* 강조 분홍 */
-  --cream: #fff8ef;     /* 크림(배경) */
-  --mint: #c8f0e0;      /* 민트 */
-  --lavender: #e4dcff;  /* 라벤더 */
-  --ink: #5a4a55;       /* 글자색(검정 대신 부드러운 갈보라) */
+  color-scheme: light; /* 폰이 다크 모드여도 슬라이더 같은 기본 부품을 밝은 색으로 */
+  --pink: #ffd6e3;        /* 연분홍 */
+  --pink-deep: #ff8fb1;   /* 강조 분홍 */
+  --pink-shade: #f4a8c0;  /* 분홍 버튼 아래 그림자 */
+  --cream: #fff8ef;       /* 크림(배경) */
+  --mint: #d3f4e6;        /* 민트 */
+  --mint-shade: #9fdcc4;
+  --mint-ink: #3d8f72;    /* 민트 위 글자 */
+  --lavender: #e9e2ff;    /* 라벤더 */
+  --lavender-shade: #c6b9f5;
+  --ink: #5a4a55;         /* 글자색(검정 대신 부드러운 갈보라) */
   --ink-soft: #9a8a95;
-  --radius: 22px;
-  --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --radius: 26px;
+  --font: "Jua", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  /* 말랑하게 '통' 튕기는 움직임 (끝에서 살짝 넘어갔다 돌아옴) */
+  --boing: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 * { box-sizing: border-box; }
 
 html, body {
   margin: 0;
-  background: var(--cream);
+  min-height: 100%;
   color: var(--ink);
   font-family: var(--font);
+  font-weight: normal; /* 주아는 굵기가 하나뿐 — 가짜 굵게(흐릿하게 번짐)를 쓰지 않게 */
+  font-synthesis: none;
   -webkit-text-size-adjust: 100%;
   /* 길게 눌렀을 때 글자 선택·확대경·이미지 저장 메뉴가 뜨지 않게 */
   -webkit-user-select: none;
@@ -29,8 +40,17 @@ html, body {
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
+/* 크림 바탕 + 구석구석 옅은 파스텔 물감 번짐 */
+body {
+  background:
+    radial-gradient(circle at 0% 0%, rgba(255, 214, 227, 0.75), transparent 42%),
+    radial-gradient(circle at 100% 8%, rgba(233, 226, 255, 0.7), transparent 38%),
+    radial-gradient(circle at 100% 100%, rgba(211, 244, 230, 0.75), transparent 45%),
+    var(--cream);
+  background-attachment: fixed;
+}
 
-button { font-family: inherit; color: inherit; }
+button { font-family: inherit; font-weight: inherit; color: inherit; }
 
 .visually-hidden {
   position: absolute;
@@ -45,7 +65,7 @@ button { font-family: inherit; color: inherit; }
    앱 화면 (index.html)
    ============================================================= */
 
-/* 화면 전체를 세로로 [상단 제목 | 사진 영역 | 하단 버튼] 으로 나눈다 */
+/* 화면 전체를 세로로 [상단 제목 | 사진 영역 | 슬라이더 | 하단 버튼] 으로 나눈다 */
 .app {
   display: flex;
   flex-direction: column;
@@ -59,13 +79,29 @@ button { font-family: inherit; color: inherit; }
 
 .topbar {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 4px 8px;
+  padding: 2px 2px 10px;
 }
-.logo { margin: 0; font-size: 22px; letter-spacing: -0.5px; }
-.privacy { margin: 0; font-size: 12px; color: var(--ink-soft); }
+.logo {
+  margin: 0;
+  font-size: 27px;
+  font-weight: normal;
+  letter-spacing: -0.5px;
+  white-space: nowrap;
+}
+.logo-peach { display: inline-block; margin-left: 2px; animation: boing 2.4s ease-in-out infinite; }
+/* "사진은 폰 밖으로 나가지 않아요" — 민트색 알약 */
+.privacy {
+  margin: 0;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--mint);
+  color: var(--mint-ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
 
 /* 사진 영역 */
 .stage {
@@ -74,7 +110,7 @@ button { font-family: inherit; color: inherit; }
   min-height: 0; /* flex 안에서 사진 영역이 넘치지 않게 */
   border-radius: var(--radius);
   background: #fff;
-  box-shadow: 0 6px 22px rgba(255, 143, 177, 0.16);
+  box-shadow: 0 0 0 3px #fff, 0 10px 26px rgba(255, 143, 177, 0.22);
   overflow: hidden;
   /* ★ 사진 위에서는 브라우저의 스크롤·확대 제스처를 끄고 손가락 정보를 직접 받는다 */
   touch-action: none;
@@ -97,20 +133,64 @@ button { font-family: inherit; color: inherit; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   border: 0;
   background: linear-gradient(160deg, var(--pink) 0%, var(--cream) 55%, var(--mint) 100%);
   cursor: pointer;
+  /* 안쪽 점선 테두리: '여기에 사진을 넣는 곳' 느낌 */
+  outline: 3px dashed rgba(255, 255, 255, 0.9);
+  outline-offset: -16px;
 }
 .app:not([data-screen="pick"]) .empty { display: none; }
-.empty-peach { font-size: 84px; display: inline-block; animation: boing 1.8s ease-in-out infinite; }
-.empty-title { font-size: 24px; font-weight: 800; }
-.empty-sub { font-size: 14px; color: var(--ink-soft); }
+.empty-peach { font-size: 88px; display: inline-block; animation: boing 1.8s ease-in-out infinite; }
+.empty-title { font-size: 27px; }
+.empty-sub { font-size: 15px; color: var(--ink-soft); }
 @keyframes boing {
   0%, 100% { transform: scale(1, 1); }
   45% { transform: scale(1.12, 0.9); }
   60% { transform: scale(0.95, 1.06); }
+}
+
+/* 얼굴을 찾은 뒤 '여기를 당겨보세요' 손가락 안내 (볼 위에 잠깐) */
+.touch-hint {
+  position: absolute;
+  width: 0;
+  height: 0;
+  display: none;
+  pointer-events: none; /* 안내 위를 눌러도 볼이 잡히게 */
+  --dir: 1; /* 1 = 오른쪽으로 당기기, −1 = 왼쪽 */
+}
+.touch-hint.on { display: block; }
+.touch-hint-ring {
+  position: absolute;
+  left: -26px;
+  top: -26px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: rgba(255, 143, 177, 0.35);
+  box-shadow: 0 2px 10px rgba(255, 143, 177, 0.5);
+  animation: hint-pull 1.5s ease-in-out 2 both;
+}
+.touch-hint-finger {
+  position: absolute;
+  left: -6px;
+  top: 2px;
+  font-size: 34px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 3px rgba(90, 74, 85, 0.35));
+  animation: hint-pull 1.5s ease-in-out 2 both;
+}
+/* 볼을 잡고(살짝 눌림) → 바깥으로 당겼다가 → 놓는 모습 */
+@keyframes hint-pull {
+  0% { transform: translateX(0) scale(1.15); opacity: 0; }
+  15% { transform: translateX(0) scale(1); opacity: 1; }
+  25% { transform: translateX(0) scale(0.88); }
+  60% { transform: translateX(calc(var(--dir) * 30px)) scale(0.88); }
+  78% { transform: translateX(0) scale(1); }
+  100% { transform: translateX(0) scale(1); opacity: 0.9; }
 }
 
 /* 직접 지정 모드 안내 띠 */
@@ -120,18 +200,18 @@ button { font-family: inherit; color: inherit; }
   right: 12px;
   top: 12px;
   padding: 12px 16px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 4px 14px rgba(90, 74, 85, 0.12);
-  font-size: 16px;
-  font-weight: 700;
+  border-radius: 20px;
+  border: 2px solid var(--pink);
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 6px 16px rgba(255, 143, 177, 0.2);
+  font-size: 17px;
   text-align: center;
   display: none;
   pointer-events: none;
 }
 .app[data-screen="manual"] .guide { display: block; }
 
-/* 처리 중(사진 여는 중, 얼굴 찾는 중) */
+/* 처리 중(사진 여는 중, 얼굴 찾는 중): 복숭아가 통통 */
 .busy {
   position: absolute;
   inset: 0;
@@ -139,52 +219,51 @@ button { font-family: inherit; color: inherit; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  background: rgba(255, 248, 239, 0.78);
+  gap: 12px;
+  background: rgba(255, 248, 239, 0.8);
   -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
 }
 .busy.on { display: flex; }
-.busy p { margin: 0; font-weight: 700; text-align: center; white-space: pre-line; line-height: 1.5; }
-.spinner {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  border: 6px solid var(--pink);
-  border-top-color: var(--pink-deep);
-  animation: spin 0.9s linear infinite;
+.busy p { margin: 0; font-size: 17px; text-align: center; white-space: pre-line; line-height: 1.5; }
+.busy-peach { font-size: 56px; display: inline-block; animation: hop 0.9s var(--boing) infinite; }
+@keyframes hop {
+  0%, 100% { transform: translateY(0) scale(1.08, 0.92); }
+  50% { transform: translateY(-16px) scale(0.96, 1.04); }
 }
-@keyframes spin { to { transform: rotate(360deg); } }
 
-/* 잠깐 떴다 사라지는 알림 */
+/* 잠깐 떴다 사라지는 알림 (하얀 알약, 분홍 테두리) */
 .toast {
   position: absolute;
   left: 50%;
-  bottom: 16px;
+  bottom: 14px;
+  width: max-content;
   max-width: calc(100% - 32px);
-  transform: translate(-50%, 20px);
+  transform: translate(-50%, 16px) scale(0.96);
   padding: 10px 18px;
-  border-radius: 999px;
-  background: rgba(90, 74, 85, 0.88);
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
+  border-radius: 20px;
+  border: 2px solid var(--pink);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 6px 18px rgba(255, 143, 177, 0.28);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.4;
   text-align: center;
+  text-wrap: balance; /* 두 줄이 되면 줄 길이를 비슷하게 */
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.25s, transform 0.25s;
+  transition: opacity 0.2s, transform 0.35s var(--boing);
 }
-.toast.on { opacity: 1; transform: translate(-50%, 0); }
+.toast.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
 
 /* 말랑함 슬라이더 (놀기 화면에서만) */
 .softbar {
-  touch-action: none; /* 위 .dock 과 같은 이유 */
+  touch-action: none; /* 아래 .dock 과 같은 이유 */
   display: none;
   align-items: center;
   gap: 10px;
-  padding: 6px 8px 0;
-  font-size: 13px;
-  font-weight: 700;
+  padding: 8px 8px 0;
+  font-size: 14px;
   color: var(--ink-soft);
 }
 .app[data-screen="play"] .softbar { display: flex; }
@@ -200,30 +279,30 @@ button { font-family: inherit; color: inherit; }
 }
 /* 막대: 연분홍, 가운데(실제 피부)에 얇은 표시선 */
 .softbar input::-webkit-slider-runnable-track {
-  height: 8px;
+  height: 10px;
   border-radius: 99px;
   background: linear-gradient(var(--pink-deep), var(--pink-deep)) center / 2px 100% no-repeat, var(--pink);
 }
 .softbar input::-moz-range-track {
-  height: 8px;
+  height: 10px;
   border-radius: 99px;
   background: linear-gradient(var(--pink-deep), var(--pink-deep)) center / 2px 100% no-repeat, var(--pink);
 }
 /* 손잡이: 진분홍 동그라미 */
 .softbar input::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 26px;
-  height: 26px;
-  margin-top: -9px; /* 막대 가운데에 오도록 (26 − 8) / 2 */
-  border: 3px solid #fff;
+  width: 28px;
+  height: 28px;
+  margin-top: -9px; /* 막대 가운데에 오도록 (28 − 10) / 2 */
+  border: 4px solid #fff;
   border-radius: 50%;
   background: var(--pink-deep);
-  box-shadow: 0 2px 6px rgba(255, 143, 177, 0.45);
+  box-shadow: 0 2px 8px rgba(255, 143, 177, 0.5);
 }
 .softbar input::-moz-range-thumb {
   width: 20px;
   height: 20px;
-  border: 3px solid #fff;
+  border: 4px solid #fff;
   border-radius: 50%;
   background: var(--pink-deep);
 }
@@ -235,37 +314,60 @@ button { font-family: inherit; color: inherit; }
   touch-action: none;
   display: flex;
   gap: 8px;
-  padding: 10px 0 max(12px, env(safe-area-inset-bottom));
+  padding: 8px 0 max(14px, env(safe-area-inset-bottom));
 }
 .dock .btn { display: none; }
 .app[data-screen="pick"] .dock [data-show~="pick"],
 .app[data-screen="play"] .dock [data-show~="play"],
 .app[data-screen="manual"] .dock [data-show~="manual"] { display: block; }
+/* 지금 필요 없는 버튼 숨김 (예: 개발용 '점 보이기', 아직 못 누르는 '한쪽 볼만').
+   위의 '보이기' 규칙보다 우선하도록 선택자를 더 구체적으로 쓴다 */
+.app[data-screen] .dock .btn.off { display: none; }
 
+/* 말랑한 버튼: 통통한 파스텔 + 아래쪽 그림자(두께). 누르면 눌려 찌그러졌다가 '통' 튕기며 돌아온다 */
 .btn {
+  --bg: #fff;
+  --shade: var(--pink);
   flex: 1;
-  min-height: 52px; /* 엄지로 누르기 편한 크기 (최소 44px 이상) */
-  padding: 0 10px;
+  min-width: 0;
+  min-height: 54px; /* 엄지로 누르기 편한 크기 (최소 44px 이상) */
+  padding: 0 8px;
   border: 0;
-  border-radius: 18px;
-  background: #fff;
-  font-size: 15px;
-  font-weight: 700;
-  box-shadow: 0 3px 0 var(--pink), 0 6px 14px rgba(255, 143, 177, 0.15);
+  border-radius: 20px;
+  background: var(--bg);
+  font-size: 16px;
+  white-space: nowrap;
+  box-shadow: 0 4px 0 var(--shade), 0 8px 16px rgba(255, 143, 177, 0.16);
   cursor: pointer;
-  transition: transform 0.08s;
+  transition: transform 0.35s var(--boing), box-shadow 0.35s var(--boing);
 }
-.btn:active { transform: translateY(2px) scale(0.97); box-shadow: 0 1px 0 var(--pink); }
-.btn.primary { background: var(--pink-deep); color: #fff; font-size: 17px; box-shadow: 0 3px 0 #e86d93, 0 6px 14px rgba(255, 143, 177, 0.3); }
-.btn:disabled { opacity: 0.45; }
-.dock .btn.off { display: none; } /* 지금 단계에서 필요 없는 버튼 숨김 */
-.btn { white-space: nowrap; }
-.btn .ico { margin-right: 4px; }
-/* 좁은 폰(버튼 4개가 한 줄에 안 들어감): 아이콘은 숨기고 글자를 조금 작게 */
-@media (max-width: 420px) {
+.btn:active {
+  transition-duration: 0.06s; /* 누를 땐 바로, 뗄 땐 천천히 튕기며 */
+  transform: translateY(3px) scale(0.96, 0.92);
+  box-shadow: 0 1px 0 var(--shade), 0 3px 8px rgba(255, 143, 177, 0.12);
+}
+.btn:disabled { opacity: 0.5; }
+.btn .ico { margin-right: 5px; }
+.btn.pink { --bg: var(--pink); --shade: var(--pink-shade); }
+.btn.mint { --bg: var(--mint); --shade: var(--mint-shade); }
+.btn.lavender { --bg: var(--lavender); --shade: var(--lavender-shade); }
+.btn.primary { --bg: var(--pink-deep); --shade: #e86d93; color: #fff; font-size: 19px; }
+
+/* 좁은 폰: 글자를 조금 작게, 그래도 안 들어가면 아이콘을 숨긴다 */
+@media (max-width: 380px) {
   .dock { gap: 6px; }
-  .dock .btn { padding: 0 4px; font-size: 14px; letter-spacing: -0.3px; }
+  .btn { font-size: 15px; padding: 0 4px; }
+  .btn .ico { margin-right: 3px; }
+}
+@media (max-width: 330px) {
   .dock .btn .ico { display: none; }
+  .privacy { font-size: 11px; padding: 4px 8px; }
+  .logo { font-size: 23px; }
+}
+
+/* 움직임을 줄이도록 설정한 폰에서는 장식 움직임을 끈다 */
+@media (prefers-reduced-motion: reduce) {
+  .logo-peach, .empty-peach, .busy-peach, .touch-hint-ring, .touch-hint-finger { animation: none; }
 }
 
 /* =============================================================
@@ -319,7 +421,6 @@ button { font-family: inherit; color: inherit; }
   top: 50%;
   transform: translate(-50%, -50%);
   font-size: 28px;
-  font-weight: 700;
   color: #fff;
   pointer-events: none;
 }

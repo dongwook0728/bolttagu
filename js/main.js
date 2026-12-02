@@ -80,6 +80,7 @@ async function handleFile(file) {
   if (isStale()) return;
 
   // 사진부터 먼저 보여주고, 그 위에서 얼굴을 찾는다
+  ui.hideTouchHint();
   state.photo = photo;
   state.faces = [];
   picker.reset();
@@ -112,8 +113,23 @@ async function handleFile(file) {
     startManual('얼굴을 못 찾았어요. 직접 지정해 주세요');
   } else {
     const who = state.faces.length === 1 ? '얼굴을' : `얼굴 ${state.faces.length}개를`;
-    ui.toast(renderer ? `${who} 찾았어요! 볼을 당기거나 톡 쳐보세요 🍑` : `${who} 찾았어요! (이 브라우저는 볼 늘리기를 지원하지 않아요)`, 3200);
+    ui.toast(renderer ? `${who} 찾았어요! 볼을 만져보세요 🍑` : `${who} 찾았어요! (이 브라우저는 볼 늘리기를 지원하지 않아요)`, 3200);
+    if (renderer) showCheekHint();
   }
+}
+
+// 처음 쓰는 사람을 위해: 볼을 한 번 잡아 보기 전까지는, 얼굴을 찾을 때마다 볼 위에서 손가락이 '잡고 당기는' 모습을 보여준다
+let cheekTouched = false;
+
+/** 가장 큰 얼굴의 (화면 기준) 오른쪽 볼에 손가락 안내 — 오른손 엄지로 당기기 쉬운 쪽 */
+function showCheekHint() {
+  if (cheekTouched) return;
+  const face = state.faces.reduce((a, b) => (b.faceWidth > a.faceWidth ? b : a));
+  const right = !!face.cheekRight;
+  const cheek = right ? face.cheekRight : face.cheekLeft;
+  if (!cheek) return;
+  const { scale, offsetX, offsetY } = stage.view;
+  ui.showTouchHint(offsetX + cheek.x * scale, offsetY + cheek.y * scale, right ? 1 : -1);
 }
 
 /** 얼굴 목록이 바뀌면: 변형 그물·볼 핸들·머리카락 층·화면 표시를 새로 만든다 */
@@ -157,12 +173,14 @@ const grabs = new Map(); // pointerId → 잡고 있는 볼 핸들
 
 new PointerInput(els.stage, {
   down(id, x, y) {
+    ui.hideTouchHint(); // 사진을 만지기 시작하면 안내는 바로 숨긴다
     if (ui.getScreen() !== 'play' || !field) return false;
     const p = stage.toPhoto(x, y);
     // 작은 얼굴도 잡을 수 있게 화면에서 최소 70px 거리까지는 허용
     const h = physics.pick(p, 70 / stage.view.scale);
     if (!h) return false;
     h.grab(p);
+    cheekTouched = true;
     grabs.set(id, h);
     requestFrame();
     return true;
@@ -221,6 +239,7 @@ function frame(now) {
 // ---------------- 직접 지정 모드 ----------------
 
 function startManual(message) {
+  ui.hideTouchHint();
   picker.reset();
   ui.setScreen('manual');
   refreshManual();
@@ -337,8 +356,10 @@ ui.onPress(els.saveBtn, async () => {
   }
 });
 
-// ---------------- 점 보이기/숨기기 (확인용) ----------------
+// ---------------- 점 보이기/숨기기 (개발 확인용) ----------------
+// 친구들이 쓰는 화면에는 필요 없어서 숨겨 두고, 주소 끝에 ?debug 를 붙였을 때만 버튼을 보여준다
 
+els.dotsBtn.classList.toggle('off', !new URLSearchParams(location.search).has('debug'));
 ui.setDotsButton(state.showDots);
 stage.setScene({ showDots: state.showDots });
 els.dotsBtn.addEventListener('click', () => {
@@ -349,6 +370,8 @@ els.dotsBtn.addEventListener('click', () => {
 
 // iOS Safari는 확대 금지 설정을 무시하므로 두 손가락 확대 제스처를 직접 막는다
 document.addEventListener('gesturestart', (e) => e.preventDefault());
+// iOS Safari는 터치 이벤트를 듣는 곳이 있어야 버튼의 :active(눌린 모양)를 보여준다
+document.addEventListener('touchstart', () => {}, { passive: true });
 
 // 개발자 확인용: 브라우저 콘솔에서 상태를 들여다볼 수 있게 (앱 동작에는 영향 없음)
 window.__bolttagu = { state, stage, physics, renderer, get field() { return field; }, handleFile };

@@ -7,6 +7,13 @@
   <meta name="theme-color" content="#fff8ef" />
   <meta name="description" content="사진 속 볼을 손가락으로 말랑하게 늘리고 찌부하며 노는 웹앱" />
   <title>볼따구</title>
+  <!-- 탭 아이콘: 복숭아 그림 글자 (파일 없이) -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🍑%3C/text%3E%3C/svg%3E" />
+  <!-- 동글동글한 한글 글꼴 '주아'(OFL 무료). 글자 묶음을 나눠서 필요한 글자만 받는다.
+       글꼴만 받아 오고 사진은 절대 보내지 않는다. 못 받으면 폰 기본 글꼴로 보인다(display=swap) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
@@ -14,7 +21,7 @@
   <div class="app" id="app" data-screen="pick">
 
     <header class="topbar">
-      <h1 class="logo">볼따구 <span aria-hidden="true">🍑</span></h1>
+      <h1 class="logo">볼따구<span class="logo-peach" aria-hidden="true">🍑</span></h1>
       <p class="privacy">🔒 사진은 폰 밖으로 나가지 않아요</p>
     </header>
 
@@ -29,12 +36,18 @@
       <canvas id="photoCanvas" class="layer" aria-label="불러온 사진"></canvas>
       <canvas id="overlayCanvas" class="layer" aria-hidden="true"></canvas>
 
+      <!-- 얼굴을 찾은 뒤 볼 위에서 '잡고 당기는' 모습을 잠깐 보여주는 손가락 안내 -->
+      <div class="touch-hint" id="touchHint" aria-hidden="true">
+        <span class="touch-hint-ring"></span>
+        <span class="touch-hint-finger">👆</span>
+      </div>
+
       <!-- 직접 지정 모드 안내 (예: "1/3 · 왼쪽 볼을 톡 눌러주세요") -->
       <div class="guide" id="guide" role="status"></div>
 
       <!-- 처리 중 표시 -->
       <div class="busy" id="busy" role="status" aria-live="polite">
-        <div class="spinner" aria-hidden="true"></div>
+        <div class="busy-peach" aria-hidden="true">🍑</div>
         <p id="busyText">잠시만요…</p>
       </div>
 
@@ -53,14 +66,15 @@
     <nav class="dock">
       <button type="button" class="btn primary" data-show="pick" id="pickBtn">📷 사진 고르기</button>
 
-      <button type="button" class="btn" data-show="play" id="againBtn"><span class="ico" aria-hidden="true">🖼️</span>다른 사진</button>
-      <button type="button" class="btn" data-show="play" id="manualBtn"><span class="ico" aria-hidden="true">👆</span>직접 지정</button>
-      <button type="button" class="btn" data-show="play" id="dotsBtn" aria-pressed="false">점 보이기</button>
-      <button type="button" class="btn" data-show="play" id="saveBtn"><span class="ico" aria-hidden="true">📸</span>저장</button>
+      <button type="button" class="btn lavender" data-show="play" id="againBtn"><span class="ico" aria-hidden="true">🖼️</span>다른 사진</button>
+      <button type="button" class="btn mint" data-show="play" id="manualBtn"><span class="ico" aria-hidden="true">👆</span>직접 지정</button>
+      <!-- 개발 확인용: 주소 끝에 ?debug 를 붙이면 보인다 (main.js) -->
+      <button type="button" class="btn off" data-show="play" id="dotsBtn" aria-pressed="false">점 보이기</button>
+      <button type="button" class="btn pink" data-show="play" id="saveBtn"><span class="ico" aria-hidden="true">📸</span>저장</button>
 
       <button type="button" class="btn" data-show="manual" id="manualCancelBtn">취소</button>
-      <button type="button" class="btn" data-show="manual" id="manualRedoBtn">↺ 다시 찍기</button>
-      <button type="button" class="btn off" data-show="manual" id="manualSkipBtn">한쪽 볼만 →</button>
+      <button type="button" class="btn lavender" data-show="manual" id="manualRedoBtn">↺ 다시 찍기</button>
+      <button type="button" class="btn mint off" data-show="manual" id="manualSkipBtn">한쪽 볼만 →</button>
     </nav>
 
     <!-- 실제 파일 선택 창. 화면에는 숨기고 위 버튼으로 연다.
