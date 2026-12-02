@@ -18,6 +18,11 @@
 //   · ζ(감쇠비): 1이면 출렁임 없이 멈춤, 작을수록 많이 출렁임. 0.55 = 한 번 살짝 출렁
 //   · β: 많이 늘어난 상태일수록 더 세게 당겨지는 비선형 탄성 (진짜 피부처럼)
 //
+// ■ 톡 치기 (Poke)
+//   볼을 톡 치면 그 자리에 '눌린 자국'이 생겼다가 튕겨 돌아온다. 자국 깊이 z 도 감쇠 스프링이다.
+//   톡 치는 순간 z 에 속도를 한 번 주면(충격) → 재빨리 눌렸다가(z = 1) → 살짝 부풀며 튕기고(약 −0.37) → 멈춘다.
+//   빠르게 여러 번 쳐도 자국마다 따로 움직인다 (볼 하나에 최대 3개).
+//
 // ■ 입의 지연 (mouth-link.js 의 MouthLag)
 //   핸들마다 '입이 느끼는 볼 이동량'을 따로 두고, 볼보다 느슨한 스프링으로 따라가게 한다.
 //   잡고 있을 때도, 놓았을 때도 항상 계산한다 → 입은 늘 볼보다 한 박자 늦게, 살짝 더 출렁인다.
@@ -34,6 +39,13 @@ export const SKIN = {
   stiffening: 1.2, // β: 늘어날수록 단단해지는 정도
   limitRatio: 0.55, // 최대 이동량 L = 변형 반경 × 이 값 (접힘 없는 한계 0.65보다 작게)
   followRate: 45, // 잡고 있을 때 손가락을 따라붙는 빠르기 (클수록 즉각적)
+};
+
+/** 톡 치기 설정 */
+export const POKE = {
+  frequency: 3.0, // 눌린 자국이 튕겨 돌아오는 빠르기 (Hz). 눌리는 데 약 0.07초, 다 멈추는 데 약 0.5초
+  damping: 0.3, // 감쇠비 — 한 번 살짝(눌린 깊이의 약 37%) 부풀었다가 멈춘다 (0.4는 튕김이 1px 남짓이라 안 보였다)
+  max: 3, // 볼 하나에 동시에 남는 자국 수
 };
 
 import { MouthLag } from './mouth-link.js';
@@ -69,6 +81,7 @@ export class CheekHandle {
     this.grabStart = null; // 잡은 순간 손가락 위치
     this.rawBase = { x: 0, y: 0 }; // 잡은 순간 이미 밀려나 있던 양(움직이는 볼을 다시 잡을 때 튀지 않게)
     this.mouth = new MouthLag(); // 입이 느끼는 볼 이동량 (볼보다 살짝 늦게 따라감, mouth-link.js)
+    this.pokes = []; // 톡 친 자국들 { x, y, z(깊이 0~1), v(속도) }
   }
 
   get limit() {
@@ -138,10 +151,40 @@ export class CheekHandle {
     }
   }
 
+  /**
+   * 톡 치기: p 자리에 눌린 자국을 만든다 (볼 안쪽으로 당겨서, 볼 밖이나 코 쪽을 쳐도 볼에 생기게)
+   * @param {{x:number,y:number}} p 손가락 위치 (사진 좌표)
+   */
+  poke(p) {
+    const c = offsetToward(this.rest, p, Math.min(this.edgeDist * 0.8, this.radius * 0.45));
+    // 충격 크기: 첫 번째로 가장 깊이 눌리는 순간 z = 1 이 되도록 정한 속도
+    //   감쇠 스프링에 속도 v₀ 를 주면 최대 깊이 = (v₀/ω)·exp(−ζφ/√(1−ζ²)),  φ = atan(√(1−ζ²)/ζ)
+    const w = 2 * Math.PI * POKE.frequency;
+    const z = POKE.damping;
+    const q = Math.sqrt(1 - z * z);
+    const v0 = w * Math.exp((z * Math.atan2(q, z)) / q);
+    this.pokes.push({ x: c.x, y: c.y, z: 0, v: v0 });
+    if (this.pokes.length > POKE.max) this.pokes.shift(); // 가장 오래된 자국부터 정리
+  }
+
   /** 1/120초만큼 시간 진행 */
   step(dt) {
     this.stepCheek(dt);
+    this.stepPokes(dt);
     this.mouth.step(this.d, this.limit, dt); // 입은 볼을 한 박자 늦게 따라간다
+  }
+
+  stepPokes(dt) {
+    if (!this.pokes.length) return;
+    const w = 2 * Math.PI * POKE.frequency;
+    const k = w * w;
+    const c = 2 * POKE.damping * w;
+    for (const p of this.pokes) {
+      p.v += (-k * p.z - c * p.v) * dt;
+      p.z += p.v * dt;
+    }
+    // 다 멈춘 자국은 지운다
+    this.pokes = this.pokes.filter((p) => Math.abs(p.z) > 0.002 || Math.abs(p.v) > 0.05);
   }
 
   stepCheek(dt) {
@@ -189,6 +232,7 @@ export class CheekHandle {
       this.d.y === 0 &&
       this.v.x === 0 &&
       this.v.y === 0 &&
+      this.pokes.length === 0 &&
       this.mouth.settledAt(this.d)
     );
   }
@@ -210,6 +254,7 @@ export class CheekHandle {
       limit: this.limit,
       face: this.faceIndex, // 몇 번째 얼굴의 볼인지 (입 모양 계산용)
       side: this.side, // 'left' | 'right' (화면 기준)
+      pokes: this.pokes, // 톡 친 자국들 (x, y, z)
     };
   }
 }
@@ -310,6 +355,17 @@ export class SkinPhysics {
     return this.handles.every((h) => h.resting);
   }
 
+  /**
+   * 톡 치기: 손가락 위치의 볼에 눌린 자국을 만든다
+   * @returns {boolean} 볼을 쳤으면 true
+   */
+  poke(p, minGrab = 0) {
+    const h = this.pick(p, minGrab);
+    if (!h) return false;
+    h.poke(p);
+    return true;
+  }
+
   toWarp() {
     return this.handles.map((h) => h.toWarp());
   }
@@ -320,6 +376,7 @@ export class SkinPhysics {
       h.grabbed = false;
       h.d = { x: 0, y: 0 };
       h.v = { x: 0, y: 0 };
+      h.pokes = [];
       h.mouth.reset();
     }
   }

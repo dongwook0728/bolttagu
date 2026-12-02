@@ -148,6 +148,17 @@ export const SQUEEZE = {
   pout: 0.25, // 입술이 나오는 높이 (입 폭의 절반 대비)
 };
 
+// 톡 친 자국 모양 (길이는 볼 변형 반경 r 대비. r = 얼굴 폭의 42%)
+//   자국 깊이 z (physics.js 의 POKE, 0 → 1 → 약 −0.25 → 0) 에 따라
+//   z > 0: 눌림 — 누른 곳으로 살이 모이고(가운데가 오므라듦) 오목하게 그늘이 진다
+//   z < 0: 튕김 — 반대로 살짝 부푼다
+export const POKE_SHAPE = {
+  radius: 0.6, // 자국 범위 (얼굴 폭의 약 25%). 0.5는 폰 화면에서 2px 남짓 움직여 거의 안 보였고, 0.9는 사용자가 줄여 달라 함
+  pinch: 0.5, // 가장 깊이 눌렸을 때 가운데가 오므라드는 정도 (0.5 → 가운데가 절반 크기로.
+  //            0.55를 넘으면 접힘 방지가 다른 변형까지 줄인다)
+  depth: 0.2, // 눌린 깊이 (음영용)
+};
+
 // 입체감 음영 설정
 export const SHADE = {
   skin: 0.1, // 주름 음영의 길이 기준 = 얼굴 폭 × 이 값
@@ -427,6 +438,18 @@ export class WarpField {
     let skinCount = 0;
     const pulls = this.faceInfo.map(() => ({ left: null, right: null })); // 입 연동용 '늦은' 늘리기 이동량
     for (const h of handles) {
+      // 톡 친 자국 (볼이 가만히 있어도 생긴다)
+      if (h.pokes && h.pokes.length) {
+        // 자국이 여러 개여도 범위는 하나로 합친다 (겹친 범위를 여러 번 계산하지 않게)
+        let box = null;
+        for (const p of h.pokes) {
+          const [a0, a1, b0, b1] = this.addPoke(p, h.r);
+          box = box ? [Math.min(box[0], a0), Math.max(box[1], a1), Math.min(box[2], b0), Math.max(box[3], b1)] : [a0, a1, b0, b1];
+        }
+        rects.push(box);
+        skinSum += h.r / 0.42; // 얼굴 폭 (r = 얼굴 폭의 42%)
+        skinCount++;
+      }
       // 볼도, 입이 느끼는 이동량도 거의 0이면 건너뜀
       if (Math.hypot(h.dx, h.dy) < 0.01 && Math.hypot(h.mdx, h.mdy) < 0.01) continue;
       const info = this.faceInfo[h.face];
@@ -703,6 +726,37 @@ export class WarpField {
         dispX[i] += px * A * t3;
         dispY[i] += py * A * t3;
         height[i] += LIFT.dome * lift * t3;
+      }
+    }
+    return rect;
+  }
+
+  /**
+   * 톡 친 자국: 볼 부풂(addPuff)과 같은 모양을 반대로 — 가운데로 모이며 오목해졌다가, 튕길 땐 살짝 부푼다
+   * @param {{x:number,y:number,z:number}} p 자국 (사진 좌표, 깊이 z)
+   * @param {number} r 볼 변형 반경
+   */
+  addPoke(p, r) {
+    const { cols, rest, dispX, dispY, height } = this;
+    const R = POKE_SHAPE.radius * r;
+    // 중심에서 거리 ρ(범위 대비)인 곳이 A·ρ·(1−ρ²)³ 만큼 바깥으로 → 가운데의 늘어난 비율 = 1 + A/R
+    const A = -p.z * POKE_SHAPE.pinch * R;
+    const depth = POKE_SHAPE.depth * r * p.z;
+    const rect = this.rectAround(p.x, p.y, R);
+    const [c0, c1, r0, r1] = rect;
+    const inv = 1 / R;
+    for (let row = r0; row <= r1; row++) {
+      for (let c = c0; c <= c1; c++) {
+        const i = row * cols + c;
+        const ox = (rest[i * 2] - p.x) * inv;
+        const oy = (rest[i * 2 + 1] - p.y) * inv;
+        const s2 = ox * ox + oy * oy;
+        if (s2 >= 1) continue;
+        const t = 1 - s2;
+        const t3 = t * t * t;
+        dispX[i] += ox * A * t3;
+        dispY[i] += oy * A * t3;
+        height[i] -= depth * t3; // 눌린 곳은 오목 (위쪽 벽에 그늘), 튕길 땐 볼록
       }
     }
     return rect;

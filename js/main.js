@@ -4,6 +4,8 @@
 // 사진 고르기 → 사진 열기 → 얼굴 찾기 → (못 찾으면) 직접 지정 → 볼 만지며 놀기
 // 각 단계의 실제 일은 다른 파일이 하고, 여기서는 순서·화면 전환·매 프레임 갱신만 관리한다.
 //
+// 볼을 움직이는 입력: 손가락으로 잡기·당기기(input) · 톡 치기(input → physics.poke)
+//
 // 매 프레임 하는 일 (움직이는 볼이 있을 때만):
 //   물리 계산(physics) → 정점 이동(warp-field) → GPU로 그리기(warp-renderer)
 // =============================================================
@@ -109,7 +111,7 @@ async function handleFile(file) {
     startManual('얼굴을 못 찾았어요. 직접 지정해 주세요');
   } else {
     const who = state.faces.length === 1 ? '얼굴을' : `얼굴 ${state.faces.length}개를`;
-    ui.toast(renderer ? `${who} 찾았어요! 볼을 잡고 당겨보세요 🍑` : `${who} 찾았어요! (이 브라우저는 볼 늘리기를 지원하지 않아요)`, 3200);
+    ui.toast(renderer ? `${who} 찾았어요! 볼을 당기거나 톡 쳐보세요 🍑` : `${who} 찾았어요! (이 브라우저는 볼 늘리기를 지원하지 않아요)`, 3200);
   }
 }
 
@@ -178,7 +180,13 @@ new PointerInput(els.stage, {
     requestFrame();
   },
   tap(x, y) {
-    if (ui.getScreen() === 'manual') onManualTap(x, y);
+    const screen = ui.getScreen();
+    if (screen === 'manual') {
+      onManualTap(x, y);
+    } else if (screen === 'play' && field) {
+      // 톡 치기: 친 자리의 볼에 눌린 자국이 생겼다가 튕긴다 (잡는 범위와 같은 기준으로 볼을 고른다)
+      if (physics.poke(stage.toPhoto(x, y), 70 / stage.view.scale)) requestFrame();
+    }
   },
 });
 
