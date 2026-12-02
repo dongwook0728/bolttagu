@@ -1,7 +1,7 @@
 /* =============================================================
    볼따구 스타일
    색은 아래 변수(토큰)에 모아두고 이름으로 가져다 쓴다.
-   → 7단계 디자인 마무리 때 여기 숫자만 바꾸면 전체 색이 바뀐다.
+   → 7단계 디자인 마무리 때 여기 값만 바꾸면 전체 분위기가 바뀐다.
    ============================================================= */
 :root {
   --pink: #ffd6e3;      /* 연분홍 */
@@ -12,6 +12,7 @@
   --ink: #5a4a55;       /* 글자색(검정 대신 부드러운 갈보라) */
   --ink-soft: #9a8a95;
   --radius: 22px;
+  --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -20,29 +21,200 @@ html, body {
   margin: 0;
   background: var(--cream);
   color: var(--ink);
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  font-family: var(--font);
   -webkit-text-size-adjust: 100%;
-  /* 길게 눌렀을 때 글자 선택·확대경이 뜨지 않게 */
+  /* 길게 눌렀을 때 글자 선택·확대경·이미지 저장 메뉴가 뜨지 않게 */
   -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-.app {
-  max-width: 480px;
-  margin: 0 auto;
-  /* 아이폰 노치·하단 바 영역 피하기 */
-  padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+button { font-family: inherit; color: inherit; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
-.hero { text-align: center; margin: 8px 0 20px; }
-.peach { font-size: 64px; animation: boing 1.6s ease-in-out infinite; display: inline-block; }
+/* =============================================================
+   앱 화면 (index.html)
+   ============================================================= */
+
+/* 화면 전체를 세로로 [상단 제목 | 사진 영역 | 하단 버튼] 으로 나눈다 */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh; /* 모바일 주소창 높이 변화에 맞춰지는 단위 (지원 안 하면 위 100vh 사용) */
+  max-width: 720px;
+  margin: 0 auto;
+  padding: max(8px, env(safe-area-inset-top)) 12px 0;
+  overflow: hidden;
+}
+
+.topbar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 8px;
+}
+.logo { margin: 0; font-size: 22px; letter-spacing: -0.5px; }
+.privacy { margin: 0; font-size: 12px; color: var(--ink-soft); }
+
+/* 사진 영역 */
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0; /* flex 안에서 사진 영역이 넘치지 않게 */
+  border-radius: var(--radius);
+  background: #fff;
+  box-shadow: 0 6px 22px rgba(255, 143, 177, 0.16);
+  overflow: hidden;
+  /* ★ 사진 위에서는 브라우저의 스크롤·확대 제스처를 끄고 손가락 정보를 직접 받는다 */
+  touch-action: none;
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: none;
+}
+.app:not([data-screen="pick"]) .layer { display: block; }
+
+/* 첫 화면: 사진 영역 전체가 '사진 고르기' 버튼 */
+.empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: linear-gradient(160deg, var(--pink) 0%, var(--cream) 55%, var(--mint) 100%);
+  cursor: pointer;
+}
+.app:not([data-screen="pick"]) .empty { display: none; }
+.empty-peach { font-size: 84px; display: inline-block; animation: boing 1.8s ease-in-out infinite; }
+.empty-title { font-size: 24px; font-weight: 800; }
+.empty-sub { font-size: 14px; color: var(--ink-soft); }
 @keyframes boing {
   0%, 100% { transform: scale(1, 1); }
   45% { transform: scale(1.12, 0.9); }
   60% { transform: scale(0.95, 1.06); }
 }
-h1 { margin: 8px 0 4px; font-size: 26px; }
+
+/* 직접 지정 모드 안내 띠 */
+.guide {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 12px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 14px rgba(90, 74, 85, 0.12);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+  display: none;
+  pointer-events: none;
+}
+.app[data-screen="manual"] .guide { display: block; }
+
+/* 처리 중(사진 여는 중, 얼굴 찾는 중) */
+.busy {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: rgba(255, 248, 239, 0.78);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.busy.on { display: flex; }
+.busy p { margin: 0; font-weight: 700; text-align: center; white-space: pre-line; line-height: 1.5; }
+.spinner {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 6px solid var(--pink);
+  border-top-color: var(--pink-deep);
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 잠깐 떴다 사라지는 알림 */
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  max-width: calc(100% - 32px);
+  transform: translate(-50%, 20px);
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(90, 74, 85, 0.88);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s, transform 0.25s;
+}
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* 하단 버튼 영역: 화면 모드에 맞는 버튼만 보인다 */
+.dock {
+  display: flex;
+  gap: 8px;
+  padding: 10px 0 max(12px, env(safe-area-inset-bottom));
+}
+.dock .btn { display: none; }
+.app[data-screen="pick"] .dock [data-show~="pick"],
+.app[data-screen="play"] .dock [data-show~="play"],
+.app[data-screen="manual"] .dock [data-show~="manual"] { display: block; }
+
+.btn {
+  flex: 1;
+  min-height: 52px; /* 엄지로 누르기 편한 크기 (최소 44px 이상) */
+  padding: 0 10px;
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: 0 3px 0 var(--pink), 0 6px 14px rgba(255, 143, 177, 0.15);
+  cursor: pointer;
+  transition: transform 0.08s;
+}
+.btn:active { transform: translateY(2px) scale(0.97); box-shadow: 0 1px 0 var(--pink); }
+.btn.primary { background: var(--pink-deep); color: #fff; font-size: 17px; box-shadow: 0 3px 0 #e86d93, 0 6px 14px rgba(255, 143, 177, 0.3); }
+.btn:disabled { opacity: 0.45; }
+
+/* =============================================================
+   기기 점검 페이지 (check.html)
+   ============================================================= */
+.check-page {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+}
+.hero { text-align: center; margin: 8px 0 20px; }
+.peach { font-size: 64px; animation: boing 1.6s ease-in-out infinite; display: inline-block; }
+.hero h1 { margin: 8px 0 4px; font-size: 26px; }
 .sub { margin: 0; color: var(--ink-soft); font-size: 15px; }
 
 .card {
@@ -75,7 +247,6 @@ h1 { margin: 8px 0 4px; font-size: 26px; }
   border-radius: var(--radius);
   background: linear-gradient(135deg, var(--pink), var(--lavender));
   overflow: hidden;
-  /* ★ 이 영역에서는 브라우저의 스크롤·확대 제스처를 끄고, 손가락 정보를 우리가 직접 받는다 */
   touch-action: none;
 }
 .touchcount {
@@ -98,5 +269,4 @@ h1 { margin: 8px 0 4px; font-size: 26px; }
   border: 3px solid #fff;
   pointer-events: none;
 }
-
-.privacy { text-align: center; font-size: 13px; color: var(--ink-soft); margin-top: 18px; }
+.check-page .privacy { text-align: center; font-size: 13px; margin-top: 18px; }

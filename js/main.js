@@ -1,109 +1,174 @@
 // =============================================================
-// 1단계 테스트용 main.js
-// 이 폰(브라우저)이 앞으로 쓸 기능을 지원하는지 확인하고, 멀티터치를 시험한다.
-// 2단계부터는 실제 앱의 시작 파일로 바뀐다.
+// main.js — 앱의 시작점이자 '흐름' 담당
+// -------------------------------------------------------------
+// 사진 고르기 → 사진 열기 → 얼굴 찾기 → (못 찾으면) 직접 지정 → 놀기
+// 각 단계의 실제 일은 다른 파일이 하고, 여기서는 순서와 화면 전환만 관리한다.
 // =============================================================
 
-// ---------- 1) 기능 지원 여부 확인 ----------
+import { loadPhoto, PhotoError } from './photo-loader.js';
+import { prepareFaceDetector, detectFaces, isDetectorWarm } from './face-detector.js';
+import { rigFromLandmarks } from './face-rig.js';
+import { ManualPicker } from './manual-picker.js';
+import { Stage } from './stage.js';
+import * as ui from './ui.js';
 
-/** WebGL2(사진 변형을 GPU로 그릴 때 사용) 지원 여부 */
-function hasWebGL2() {
+const { els } = ui;
+
+// 앱 전체 상태
+const state = {
+  photo: null, // 현재 사진(canvas)
+  faces: [], // 얼굴 리그 목록 (AI가 찾은 것 + 직접 지정한 것)
+  showDots: true, // 확인용 점 표시 여부
+  loadToken: 0, // 사진을 연달아 고를 때 예전 작업 결과를 무시하기 위한 번호
+};
+
+const stage = new Stage(els.stage, els.photoCanvas, els.overlayCanvas);
+const picker = new ManualPicker();
+
+// 앱이 열리자마자 얼굴 인식 AI를 미리 준비해 둔다(사진 고르는 동안 로딩이 끝나도록).
+// 여기서 실패해도 사진을 고를 때 한 번 더 시도하므로 경고만 남긴다.
+prepareFaceDetector().catch((err) => console.warn('[얼굴 인식] 미리 준비 실패', err));
+
+// ---------------- 사진 고르기 ----------------
+
+els.pickBtn.addEventListener('click', ui.openFilePicker);
+els.emptyPick.addEventListener('click', ui.openFilePicker);
+els.againBtn.addEventListener('click', ui.openFilePicker);
+
+els.fileInput.addEventListener('change', () => {
+  const file = els.fileInput.files && els.fileInput.files[0];
+  if (file) handleFile(file);
+});
+
+async function handleFile(file) {
+  const token = ++state.loadToken;
+  const isStale = () => token !== state.loadToken; // 그사이 다른 사진을 골랐으면 true
+
+  ui.setBusy('사진 여는 중…');
+  let photo;
   try {
-    return !!document.createElement('canvas').getContext('webgl2');
-  } catch {
-    return false;
+    photo = await loadPhoto(file);
+  } catch (err) {
+    if (isStale()) return;
+    ui.setBusy(null);
+    ui.toast(err instanceof PhotoError ? err.message : '사진을 여는 중에 문제가 생겼어요');
+    console.error(err);
+    return;
+  }
+  if (isStale()) return;
+
+  // 사진부터 먼저 보여주고, 그 위에서 얼굴을 찾는다
+  state.photo = photo;
+  state.faces = [];
+  picker.reset();
+  ui.setScreen('play');
+  stage.setPhoto(photo);
+  stage.setScene({ faces: [], manualPoints: [] });
+
+  // 첫 인식은 AI 파일(약 18MB) 받기 + 준비로 몇 초 걸리므로 안내를 다르게 한다
+  ui.setBusy(isDetectorWarm() ? '얼굴을 찾는 중…' : '얼굴 인식 AI 준비 중…\n(처음 한 번만 오래 걸려요)');
+  // 안내 문구가 화면에 먼저 그려지도록 한 박자 쉬었다가 무거운 계산을 시작한다
+  await nextPaint();
+  let landmarkSets;
+  try {
+    landmarkSets = await detectFaces(photo);
+  } catch (err) {
+    if (isStale()) return;
+    console.error('[얼굴 인식] 실패', err);
+    ui.setBusy(null);
+    startManual('AI를 불러오지 못했어요. 직접 지정해 주세요');
+    return;
+  }
+  if (isStale()) return;
+  ui.setBusy(null);
+
+  state.faces = landmarkSets.map(rigFromLandmarks);
+  stage.setScene({ faces: state.faces });
+
+  if (state.faces.length === 0) {
+    startManual('얼굴을 못 찾았어요. 직접 지정해 주세요');
+  } else if (state.faces.length === 1) {
+    ui.toast('얼굴을 찾았어요! 🍑');
+  } else {
+    ui.toast(`얼굴 ${state.faces.length}개를 찾았어요! 🍑`);
   }
 }
 
-/** 공유 시트로 '파일'(사진·영상)을 보낼 수 있는지 */
-function canShareFiles() {
-  try {
-    const file = new File([''], 'test.png', { type: 'image/png' });
-    return !!(navigator.canShare && navigator.canShare({ files: [file] }));
-  } catch {
-    return false;
+/** 브라우저가 화면을 한 번 그릴 때까지 기다린다 */
+function nextPaint() {
+  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+}
+
+// ---------------- 직접 지정 모드 ----------------
+
+function startManual(message) {
+  picker.reset();
+  ui.setScreen('manual');
+  ui.setGuide(picker.guideText);
+  stage.setScene({ manualPoints: [] });
+  if (message) ui.toast(message, 3200);
+}
+
+function endManual() {
+  picker.reset();
+  stage.setScene({ manualPoints: [] });
+  ui.setScreen('play');
+}
+
+els.manualBtn.addEventListener('click', () => startManual());
+els.manualCancelBtn.addEventListener('click', endManual);
+els.manualRedoBtn.addEventListener('click', () => {
+  picker.reset();
+  ui.setGuide(picker.guideText);
+  stage.setScene({ manualPoints: [] });
+});
+
+// 사진 위 '톡' 판정: 손가락을 거의 움직이지 않고(12px 이내) 짧게(0.5초 이내) 뗐을 때
+const TAP_MOVE = 12;
+const TAP_TIME = 500;
+const downs = new Map(); // pointerId → { x, y, t }
+
+els.stage.addEventListener('pointerdown', (e) => {
+  downs.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
+});
+els.stage.addEventListener('pointercancel', (e) => downs.delete(e.pointerId));
+els.stage.addEventListener('pointerup', (e) => {
+  const d = downs.get(e.pointerId);
+  downs.delete(e.pointerId);
+  if (!d) return;
+  const isTap = Math.hypot(e.clientX - d.x, e.clientY - d.y) < TAP_MOVE && performance.now() - d.t < TAP_TIME;
+  if (isTap && ui.getScreen() === 'manual') onManualTap(e.clientX, e.clientY);
+});
+
+function onManualTap(clientX, clientY) {
+  const p = stage.toPhoto(clientX, clientY);
+  if (!p.inside) {
+    ui.toast('사진 안쪽을 눌러주세요');
+    return;
   }
+  const rig = picker.add(p);
+  if (!rig) {
+    // 아직 점이 더 필요함 → 찍은 점 보여주고 다음 안내
+    stage.setScene({ manualPoints: picker.points });
+    ui.setGuide(picker.guideText);
+    return;
+  }
+  state.faces.push(rig);
+  stage.setScene({ faces: state.faces, manualPoints: [] });
+  ui.setScreen('play');
+  ui.toast('볼을 지정했어요! 🍑');
 }
 
-/** 녹화 시 쓸 수 있는 영상 형식 찾기 (안드로이드는 보통 webm, 아이폰은 mp4) */
-function recordFormat() {
-  if (typeof MediaRecorder === 'undefined') return null;
-  const types = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
-  return types.find((t) => MediaRecorder.isTypeSupported(t)) || null;
-}
+// ---------------- 점 보이기/숨기기 ----------------
 
-const secure = window.isSecureContext; // https 또는 localhost 인가?
-
-// [이름, 지원 여부, 보여줄 값, 지원 안 될 때 안내]
-const checks = [
-  ['화면 크기', true, `${innerWidth} × ${innerHeight} (배율 ${devicePixelRatio})`],
-  ['동시 터치', navigator.maxTouchPoints > 1, `최대 ${navigator.maxTouchPoints}개`, 'PC 마우스는 0개가 정상'],
-  ['WebGL2 (사진 변형)', hasWebGL2(), null],
-  ['WebAssembly (얼굴 인식)', typeof WebAssembly === 'object', null],
-  ['HTTPS 보안 연결', secure, null, '흔들기·공유는 5단계에서 https 주소로 확인'],
-  ['흔들기 센서', 'DeviceMotionEvent' in window && secure, null, secure ? '' : 'https에서만 켜져요'],
-  ['영상 녹화', !!recordFormat(), recordFormat() || '', ''],
-  ['사진·영상 공유', canShareFiles(), null, secure ? '' : 'https에서만 켜져요'],
-];
-
-const list = document.getElementById('checks');
-for (const [name, ok, value, note] of checks) {
-  const li = document.createElement('li');
-  const label = document.createElement('span');
-  label.textContent = name;
-  const val = document.createElement('span');
-  val.className = 'val';
-  const mark = document.createElement('span');
-  mark.className = ok ? 'ok' : 'no';
-  mark.textContent = ok ? '✓ ' : '✗ ';
-  val.append(mark, value || (ok ? '지원' : note || '미지원'));
-  li.append(label, val);
-  list.append(li);
-}
-
-// ---------- 2) 멀티터치 테스트 ----------
-// Pointer Events: 터치·마우스·펜을 같은 코드로 받는 표준 방식.
-// 손가락마다 pointerId 가 달라서, 여러 손가락을 따로 추적할 수 있다.
-
-const pad = document.getElementById('touchpad');
-const countEl = document.getElementById('touchcount');
-const fingers = new Map(); // pointerId → 화면에 그린 동그라미
-
-function placeDot(dot, e) {
-  const rect = pad.getBoundingClientRect();
-  dot.style.left = `${e.clientX - rect.left}px`;
-  dot.style.top = `${e.clientY - rect.top}px`;
-}
-
-function updateCount() {
-  countEl.textContent = `${fingers.size}개`;
-}
-
-pad.addEventListener('pointerdown', (e) => {
-  // 손가락이 영역 밖으로 나가도 계속 이 영역이 움직임을 받도록 '붙잡기'
-  pad.setPointerCapture(e.pointerId);
-  const dot = document.createElement('div');
-  dot.className = 'finger';
-  placeDot(dot, e);
-  pad.append(dot);
-  fingers.set(e.pointerId, dot);
-  updateCount();
+els.dotsBtn.addEventListener('click', () => {
+  state.showDots = !state.showDots;
+  ui.setDotsButton(state.showDots);
+  stage.setScene({ showDots: state.showDots });
 });
 
-pad.addEventListener('pointermove', (e) => {
-  const dot = fingers.get(e.pointerId);
-  if (dot) placeDot(dot, e);
-});
-
-function release(e) {
-  const dot = fingers.get(e.pointerId);
-  if (!dot) return;
-  dot.remove();
-  fingers.delete(e.pointerId);
-  updateCount();
-}
-pad.addEventListener('pointerup', release);
-pad.addEventListener('pointercancel', release); // 전화가 오는 등 터치가 강제로 끊겼을 때
-
-// iOS Safari는 viewport 설정을 무시하고 두 손가락 확대를 허용하므로, 확대 제스처를 직접 막는다
+// iOS Safari는 확대 금지 설정을 무시하므로 두 손가락 확대 제스처를 직접 막는다
 document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+// 개발자 확인용: 브라우저 콘솔에서 상태를 들여다볼 수 있게 (앱 동작에는 영향 없음)
+window.__bolttagu = { state, stage, handleFile };

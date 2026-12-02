@@ -1,0 +1,16 @@
+# MediaPipe Tasks Vision (저장소에 포함한 외부 라이브러리)
+
+얼굴 랜드마크(점 478개) 인식에 쓰는 Google MediaPipe 라이브러리입니다.
+외부 서버(CDN)에 의존하지 않도록 필요한 파일만 이 폴더에 복사해 두었습니다.
+
+| 파일 | 설명 |
+|---|---|
+| `vision_bundle.mjs` | 자바스크립트 API (`FaceLandmarker`, `FilesetResolver`) |
+| `wasm/vision_wasm_internal.js` · `.wasm` | 실제 계산을 하는 WebAssembly 엔진 |
+| `../../models/face_landmarker.task` | 얼굴 인식 모델 (float16) |
+
+- 버전: `@mediapipe/tasks-vision` **1.2.3** (npm, 2026-11-11 배포)
+- 모델 출처: `storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`
+- 라이선스: Apache License 2.0 — © Google LLC / The MediaPipe Authors
+
+업데이트할 때는 버전 번호를 바꿔 위 파일들을 다시 받고, 이 문서의 버전도 함께 고칩니다.

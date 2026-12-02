@@ -1,0 +1,43 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <!-- 모바일 화면 폭에 맞추고, 두 손가락 확대를 막는다(볼을 집는 동작과 겹치지 않게) -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffe4ec" />
+  <title>볼따구 · 기기 점검</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!--
+    1단계 테스트 페이지
+    - 폰에서 이 페이지가 열리면 "PC ↔ 폰 개발 환경"이 준비된 것.
+    - 앞으로 쓸 기능(멀티터치, WebGL, 흔들기, 녹화, 공유)을 이 폰이 지원하는지 미리 확인한다.
+    - 2단계부터 이 화면은 실제 앱 화면으로 바뀐다.
+  -->
+  <main class="check-page">
+    <header class="hero">
+      <div class="peach" aria-hidden="true">🍑</div>
+      <h1>볼따구 준비 완료!</h1>
+      <p class="sub">폰에서 이 화면이 보이면 1단계 성공이에요</p>
+    </header>
+
+    <section class="card">
+      <h2>이 폰이 지원하는 기능</h2>
+      <ul id="checks" class="checks"></ul>
+    </section>
+
+    <section class="card">
+      <h2>멀티터치 테스트</h2>
+      <p class="hint">아래 칸을 손가락 여러 개로 눌러보세요. 화면이 스크롤되거나 확대되지 않으면 성공!</p>
+      <div id="touchpad" class="touchpad">
+        <span id="touchcount" class="touchcount">0개</span>
+      </div>
+    </section>
+
+    <p class="privacy">🔒 사진은 폰 밖으로 나가지 않아요</p>
+  </main>
+
+  <script type="module" src="js/check.js"></script>
+</body>
+</html>

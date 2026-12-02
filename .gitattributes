@@ -1,0 +1,11 @@
+# 줄바꿈 문자를 LF로 통일한다 (Windows·Mac 어디서 열어도 같은 파일이 되도록)
+* text=auto eol=lf
+
+# 모델·wasm·이미지는 글자 파일이 아니므로 Git이 절대 내용을 바꾸지 않게 한다
+*.wasm binary
+*.task binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.woff2 binary
