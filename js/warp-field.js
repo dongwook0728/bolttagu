@@ -366,22 +366,28 @@ export class WarpField {
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    // 경계는 아주 살짝 흐린다(칼로 오린 듯한 계단 대신 매끈한 선). 흐림은 상자 흐림 2번 → 반경 × 2 만큼 번진다.
+    const minFw = Math.min(...this.faceInfo.map((f) => f.fw));
+    const radius = Math.max(1, Math.round(minFw * 0.006 * s));
+    // 흐림이 윤곽 '바깥쪽'에서만 일어나도록, 윤곽을 (번지는 폭 + 여유 얼굴 폭 1%)만큼 넓혀서 칠한다.
+    //   얼굴 윤곽 점은 실제 볼 끝선과 거의 같은 곳에 있는 사진이 많아서(원본 사진 오른쪽 볼: 1px 차이),
+    //   윤곽을 기준으로 안팎으로 흐리면 실제 볼 끝선이 반투명해진다. 가만히 있을 땐 밑에 같은 그림이 있어 안 보이지만,
+    //   볼을 늘리면 반투명한 끝선이 머리카락 위로 나가서 끝선이 뿌옇고 옅어 보였다.
+    const grow = 2 * radius + 1 + Math.round(minFw * 0.01 * s);
     ctx.fillStyle = '#fff';
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2 * grow; // 선 굵기의 절반이 바깥으로 나간다
+    ctx.lineJoin = 'round';
     for (const hull of this.silhouettes) {
       ctx.beginPath();
       hull.forEach((p, k) => (k ? ctx.lineTo(p.x * s, p.y * s) : ctx.moveTo(p.x * s, p.y * s)));
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
     }
     const rgba = ctx.getImageData(0, 0, w, h).data;
     const data = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) data[i] = rgba[i * 4];
-
-    // 경계를 아주 살짝 흐린다: 칼로 오린 듯한 계단 대신 매끈한 선이 되게.
-    // 흐림 폭(반경 × 2번 = 얼굴 폭의 ±1.2%)은 윤곽을 넓힌 여유(silhouetteOf 의 3% ≈ 얼굴 폭의 1.5%)보다 좁아서
-    // 실제 볼 끝선은 완전히 불투명하다. (더 넓게 흐리면 볼을 늘릴 때 반투명한 띠도 같이 늘어나 끝선이 옅어 보였다)
-    const minFw = Math.min(...this.faceInfo.map((f) => f.fw));
-    const radius = Math.max(1, Math.round(minFw * 0.006 * s));
     boxBlur(data, w, h, radius);
     boxBlur(data, w, h, radius); // 두 번 하면 상자 모양이 아니라 종 모양으로 부드러워진다
     return { width: w, height: h, data };
