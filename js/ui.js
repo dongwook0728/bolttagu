@@ -17,6 +17,8 @@ export const els = {
   againBtn: $('againBtn'),
   manualBtn: $('manualBtn'),
   dotsBtn: $('dotsBtn'),
+  saveBtn: $('saveBtn'),
+  softRange: $('softRange'),
   manualCancelBtn: $('manualCancelBtn'),
   manualRedoBtn: $('manualRedoBtn'),
   manualSkipBtn: $('manualSkipBtn'),
@@ -59,6 +61,36 @@ export function toast(text, ms = 2600) {
 export function setDotsButton(showing) {
   els.dotsBtn.textContent = showing ? '점 숨기기' : '점 보이기';
   els.dotsBtn.setAttribute('aria-pressed', String(showing));
+}
+
+/**
+ * 버튼 누르기 — 다른 손가락이 화면에 닿아 있어도 동작하게.
+ * 폰 브라우저는 한 손가락이 화면(볼)을 누르고 있을 때 다른 손가락으로 버튼을 누르면
+ * '두 손가락 동작'으로 보고 click 을 만들어 주지 않는다. (볼을 당긴 채 저장을 누를 수 없었다)
+ * 그래서 손가락을 버튼 위에서 뗄 때(pointerup) 직접 실행한다. 키보드(Enter·Space)는 click 으로 받는다.
+ * @param {HTMLElement} el
+ * @param {() => void} fn
+ */
+export function onPress(el, fn) {
+  let downId = null;
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    downId = e.pointerId;
+  });
+  el.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== downId) return;
+    downId = null;
+    // 누른 채 버튼 밖으로 미끄러져 나가서 뗐으면 취소 (보통 버튼과 같은 느낌)
+    const r = el.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    fn();
+  });
+  el.addEventListener('pointercancel', () => {
+    downId = null;
+  });
+  el.addEventListener('click', (e) => {
+    if (e.detail === 0) fn(); // detail 0 = 마우스·손가락이 아닌 키보드로 누른 click
+  });
 }
 
 /** 사진 선택 창 열기 */

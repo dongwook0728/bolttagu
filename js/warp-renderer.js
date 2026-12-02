@@ -225,11 +225,12 @@ export class WarpRenderer {
   /**
    * 그리기
    * @param {{scale:number, offsetX:number, offsetY:number, cssW:number, cssH:number}} view stage 의 배치
+   * @param {?{w:number, h:number}} target 화면이 아닌 곳(사진 저장용 그림판)에 그릴 때 그 크기
    */
-  render(view) {
+  render(view, target = null) {
     if (this.lost) return;
     const gl = this.gl;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.viewport(0, 0, target ? target.w : this.canvas.width, target ? target.h : this.canvas.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     if (!this.photo || !this.field) return;
@@ -277,6 +278,47 @@ export class WarpRenderer {
       gl.disable(gl.BLEND);
     }
     gl.bindVertexArray(null);
+  }
+
+  /**
+   * 지금 모습을 '사진 원래 크기'로 그려서 캔버스로 돌려준다 (사진 저장용).
+   * 화면에 보이는 캔버스는 화면 크기라서 작고, 점 표시 같은 것도 섞일 수 있어서
+   * 화면 밖 그림판(프레임버퍼)에 사진 크기 그대로 한 번 더 그린다.
+   * @returns {HTMLCanvasElement|null}
+   */
+  snapshot() {
+    if (this.lost || !this.photo || !this.field) return null;
+    const gl = this.gl;
+    const w = this.photo.width;
+    const h = this.photo.height;
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+    // 사진 좌표 그대로 (배율 1, 여백 0)
+    this.render({ scale: 1, offsetX: 0, offsetY: 0, cssW: w, cssH: h }, { w, h });
+    const pixels = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fbo);
+    gl.deleteTexture(tex);
+
+    // WebGL 은 아래 줄부터 읽어 오므로 위아래를 뒤집어서 캔버스에 옮긴다
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(w, h);
+    const row = w * 4;
+    for (let y = 0; y < h; y++) {
+      img.data.set(pixels.subarray((h - 1 - y) * row, (h - y) * row), y * row);
+    }
+    ctx.putImageData(img, 0, 0);
+    return canvas;
   }
 }
 

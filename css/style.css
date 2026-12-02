@@ -176,8 +176,63 @@ button { font-family: inherit; color: inherit; }
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
+/* 말랑함 슬라이더 (놀기 화면에서만) */
+.softbar {
+  touch-action: none; /* 위 .dock 과 같은 이유 */
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.app[data-screen="play"] .softbar { display: flex; }
+.softbar input {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 44px; /* 손가락으로 잡기 쉬운 높이 */
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+/* 막대: 연분홍, 가운데(실제 피부)에 얇은 표시선 */
+.softbar input::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 99px;
+  background: linear-gradient(var(--pink-deep), var(--pink-deep)) center / 2px 100% no-repeat, var(--pink);
+}
+.softbar input::-moz-range-track {
+  height: 8px;
+  border-radius: 99px;
+  background: linear-gradient(var(--pink-deep), var(--pink-deep)) center / 2px 100% no-repeat, var(--pink);
+}
+/* 손잡이: 진분홍 동그라미 */
+.softbar input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 26px;
+  height: 26px;
+  margin-top: -9px; /* 막대 가운데에 오도록 (26 − 8) / 2 */
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--pink-deep);
+  box-shadow: 0 2px 6px rgba(255, 143, 177, 0.45);
+}
+.softbar input::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--pink-deep);
+}
+
 /* 하단 버튼 영역: 화면 모드에 맞는 버튼만 보인다 */
 .dock {
+  /* 볼을 잡은 채 두 번째 손가락으로 버튼·슬라이더를 누를 때, 브라우저가 이를 확대·스크롤 동작으로
+     가로채서 누르기를 취소(pointercancel)하지 않게 한다 */
+  touch-action: none;
   display: flex;
   gap: 8px;
   padding: 10px 0 max(12px, env(safe-area-inset-bottom));
@@ -204,6 +259,14 @@ button { font-family: inherit; color: inherit; }
 .btn.primary { background: var(--pink-deep); color: #fff; font-size: 17px; box-shadow: 0 3px 0 #e86d93, 0 6px 14px rgba(255, 143, 177, 0.3); }
 .btn:disabled { opacity: 0.45; }
 .dock .btn.off { display: none; } /* 지금 단계에서 필요 없는 버튼 숨김 */
+.btn { white-space: nowrap; }
+.btn .ico { margin-right: 4px; }
+/* 좁은 폰(버튼 4개가 한 줄에 안 들어감): 아이콘은 숨기고 글자를 조금 작게 */
+@media (max-width: 420px) {
+  .dock { gap: 6px; }
+  .dock .btn { padding: 0 4px; font-size: 14px; letter-spacing: -0.3px; }
+  .dock .btn .ico { display: none; }
+}
 
 /* =============================================================
    기기 점검 페이지 (check.html)

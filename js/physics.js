@@ -23,6 +23,10 @@
 //   톡 치는 순간 z 에 속도를 한 번 주면(충격) → 재빨리 눌렸다가(z = 1) → 살짝 부풀며 튕기고(약 −0.37) → 멈춘다.
 //   빠르게 여러 번 쳐도 자국마다 따로 움직인다 (볼 하나에 최대 3개).
 //
+// ■ 말랑함 슬라이더 (setSoftness)
+//   0(단단) ~ 0.5(실제 피부, 기본) ~ 1(말랑). 돌아오는 빠르기(ω)·출렁임(ζ)·단단해지는 정도(β)를
+//   세 가지 기준값 사이에서 이어지게 바꾼다. 톡 자국·입 따라오기도 같은 비율로 바뀐다.
+//
 // ■ 입의 지연 (mouth-link.js 의 MouthLag)
 //   핸들마다 '입이 느끼는 볼 이동량'을 따로 두고, 볼보다 느슨한 스프링으로 따라가게 한다.
 //   잡고 있을 때도, 놓았을 때도 항상 계산한다 → 입은 늘 볼보다 한 박자 늦게, 살짝 더 출렁인다.
@@ -32,7 +36,7 @@
 //   항상 1/120초 단위로 잘라서 계산한다.
 // =============================================================
 
-/** 피부 느낌 설정값 (6단계 '말랑함 슬라이더'가 이 값들을 바꾼다) */
+/** 피부 느낌 설정값 (말랑함 슬라이더가 setSoftness 로 이 값들을 바꾼다) */
 export const SKIN = {
   frequency: 3.2, // 돌아오는 빠르기 (Hz)
   damping: 0.55, // 감쇠비 ζ (작을수록 출렁) — 한 번 살짝(약 12%) 넘어갔다 돌아옴
@@ -48,7 +52,36 @@ export const POKE = {
   max: 3, // 볼 하나에 동시에 남는 자국 수
 };
 
-import { MouthLag } from './mouth-link.js';
+import { MouthLag, MOUTH } from './mouth-link.js';
+
+// 말랑함 슬라이더의 양 끝과 가운데(= 위 기본값, 실제 피부)
+//   단단: 빨리 돌아오고 거의 안 출렁임 / 말랑: 천천히 돌아오며 두어 번 출렁임 (과하지 않게)
+const FIRM = { frequency: 4.2, damping: 0.75, stiffening: 1.6, pokeDamping: 0.42 };
+const REAL = { frequency: SKIN.frequency, damping: SKIN.damping, stiffening: SKIN.stiffening, pokeDamping: POKE.damping };
+const SOFT = { frequency: 2.5, damping: 0.4, stiffening: 0.8, pokeDamping: 0.24 };
+const POKE_FREQ = POKE.frequency; // 실제 피부일 때 값 (볼과 같은 비율로 바꾼다)
+const MOUTH_FREQ = MOUTH.frequency;
+
+/** 기본 말랑함 = 실제 피부 */
+export const SOFTNESS_DEFAULT = 0.5;
+
+/**
+ * 말랑함 바꾸기. 바로 다음 계산부터 적용된다.
+ * @param {number} t 0(단단) ~ 0.5(실제 피부) ~ 1(말랑)
+ */
+export function setSoftness(t) {
+  t = Math.min(1, Math.max(0, t));
+  // 가운데(0.5)를 기준으로 단단 쪽·말랑 쪽을 따로 섞는다 → 0.5 는 정확히 기본값
+  const [a, b, k] = t < 0.5 ? [FIRM, REAL, t / 0.5] : [REAL, SOFT, (t - 0.5) / 0.5];
+  const mix = (key) => a[key] + (b[key] - a[key]) * k;
+  SKIN.frequency = mix('frequency');
+  SKIN.damping = mix('damping');
+  SKIN.stiffening = mix('stiffening');
+  POKE.damping = mix('pokeDamping');
+  const ratio = SKIN.frequency / REAL.frequency;
+  POKE.frequency = POKE_FREQ * ratio;
+  MOUTH.frequency = MOUTH_FREQ * ratio; // 입도 볼과 같은 비율로 (늘 볼보다 살짝 늦게)
+}
 
 const STEP = 1 / 120; // 물리 계산 간격 (초)
 const MAX_FRAME = 1 / 20; // 한 프레임이 이보다 길면(앱 전환 등) 잘라서 폭주를 막는다

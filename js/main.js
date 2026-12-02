@@ -17,9 +17,10 @@ import { ManualPicker } from './manual-picker.js';
 import { Stage } from './stage.js';
 import { WarpRenderer } from './warp-renderer.js';
 import { WarpField } from './warp-field.js';
-import { SkinPhysics } from './physics.js';
+import { SkinPhysics, setSoftness, SOFTNESS_DEFAULT } from './physics.js';
 import { PointerInput } from './input.js';
 import { segmentHair } from './hair-segmenter.js';
+import { savePhoto } from './capture.js';
 import * as ui from './ui.js';
 
 const { els } = ui;
@@ -277,6 +278,64 @@ function onManualTap(clientX, clientY) {
   ui.setScreen('play');
   ui.toast('볼을 지정했어요! 잡고 당겨보세요 🍑');
 }
+
+// ---------------- 말랑함 슬라이더 ----------------
+
+const SOFT_KEY = 'bolttagu.softness'; // 이 폰에서 마지막으로 고른 말랑함 (편의용, 없어도 됨)
+const SOFT_SNAP = 4; // 가운데(실제 피부) 근처 이만큼 안이면 가운데로 붙인다 → 기본값으로 돌아가기 쉽게
+
+function applySoftness(value, remember) {
+  setSoftness(value / 100);
+  if (!remember) return;
+  try {
+    localStorage.setItem(SOFT_KEY, String(value));
+  } catch {
+    /* 사생활 보호 모드 등에선 저장이 안 될 수 있음 → 무시 */
+  }
+}
+
+{
+  let saved = null;
+  try {
+    saved = localStorage.getItem(SOFT_KEY);
+  } catch {
+    /* 무시 */
+  }
+  const v = saved === null ? NaN : Number(saved);
+  const start = v >= 0 && v <= 100 ? v : SOFTNESS_DEFAULT * 100;
+  els.softRange.value = String(start);
+  applySoftness(start, false);
+}
+els.softRange.addEventListener('input', () => {
+  let v = Number(els.softRange.value);
+  if (Math.abs(v - 50) <= SOFT_SNAP && v !== 50) {
+    v = 50;
+    els.softRange.value = '50';
+  }
+  applySoftness(v, true);
+});
+
+// ---------------- 사진 저장 ----------------
+
+let saving = false;
+// 볼을 한 손가락으로 당긴 채 다른 손가락으로 누를 수 있게 onPress 사용 (ui.js 설명 참고)
+ui.onPress(els.saveBtn, async () => {
+  if (!state.photo || saving) return;
+  saving = true;
+  els.saveBtn.disabled = true;
+  try {
+    // 지금 모습을 사진 원래 크기로 (WebGL 이 없으면 원본 사진 그대로)
+    const canvas = (renderer && renderer.snapshot()) || state.photo;
+    const result = await savePhoto(canvas);
+    if (result === 'downloaded') ui.toast('사진을 저장했어요 📸 (다운로드 폴더)');
+  } catch (err) {
+    console.error('[저장] 실패', err);
+    ui.toast('사진을 저장하지 못했어요');
+  } finally {
+    saving = false;
+    els.saveBtn.disabled = false;
+  }
+});
 
 // ---------------- 점 보이기/숨기기 (확인용) ----------------
 
