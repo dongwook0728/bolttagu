@@ -1,0 +1,102 @@
+/* =============================================================
+   볼따구 스타일
+   색은 아래 변수(토큰)에 모아두고 이름으로 가져다 쓴다.
+   → 7단계 디자인 마무리 때 여기 숫자만 바꾸면 전체 색이 바뀐다.
+   ============================================================= */
+:root {
+  --pink: #ffd6e3;      /* 연분홍 */
+  --pink-deep: #ff8fb1; /* 강조 분홍 */
+  --cream: #fff8ef;     /* 크림(배경) */
+  --mint: #c8f0e0;      /* 민트 */
+  --lavender: #e4dcff;  /* 라벤더 */
+  --ink: #5a4a55;       /* 글자색(검정 대신 부드러운 갈보라) */
+  --ink-soft: #9a8a95;
+  --radius: 22px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  -webkit-text-size-adjust: 100%;
+  /* 길게 눌렀을 때 글자 선택·확대경이 뜨지 않게 */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app {
+  max-width: 480px;
+  margin: 0 auto;
+  /* 아이폰 노치·하단 바 영역 피하기 */
+  padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+}
+
+.hero { text-align: center; margin: 8px 0 20px; }
+.peach { font-size: 64px; animation: boing 1.6s ease-in-out infinite; display: inline-block; }
+@keyframes boing {
+  0%, 100% { transform: scale(1, 1); }
+  45% { transform: scale(1.12, 0.9); }
+  60% { transform: scale(0.95, 1.06); }
+}
+h1 { margin: 8px 0 4px; font-size: 26px; }
+.sub { margin: 0; color: var(--ink-soft); font-size: 15px; }
+
+.card {
+  background: #fff;
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  box-shadow: 0 6px 18px rgba(255, 143, 177, 0.15);
+}
+.card h2 { font-size: 17px; margin: 0 0 10px; }
+.hint { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; }
+
+.checks { list-style: none; margin: 0; padding: 0; }
+.checks li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--pink);
+  font-size: 15px;
+}
+.checks li:last-child { border-bottom: 0; }
+.checks .val { text-align: right; color: var(--ink-soft); }
+.checks .ok { color: #2f9e74; }
+.checks .no { color: #d9607f; }
+
+.touchpad {
+  position: relative;
+  height: 220px;
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--pink), var(--lavender));
+  overflow: hidden;
+  /* ★ 이 영역에서는 브라우저의 스크롤·확대 제스처를 끄고, 손가락 정보를 우리가 직접 받는다 */
+  touch-action: none;
+}
+.touchcount {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 28px;
+  font-weight: 700;
+  color: #fff;
+  pointer-events: none;
+}
+.finger {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.6);
+  border: 3px solid #fff;
+  pointer-events: none;
+}
+
+.privacy { text-align: center; font-size: 13px; color: var(--ink-soft); margin-top: 18px; }

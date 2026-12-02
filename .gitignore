@@ -1,0 +1,14 @@
+# Node.js가 설치하는 라이브러리 폴더 (필요하면 다시 받을 수 있으므로 저장하지 않음)
+node_modules/
+
+# 운영체제가 자동으로 만드는 파일
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# 로그·임시 파일
+*.log
+tmp/
+
+# 테스트용 개인 사진은 실수로 GitHub에 올라가지 않게 막는다
+test-photos/
