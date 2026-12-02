@@ -105,6 +105,7 @@
 - 개발 환경: 프로젝트 위치 `C:\Users\user\dev\bolttagu` (OneDrive 밖) · Git 2.56 · Node.js 26 · `npm run dev` = `tools/dev-server.js`(외부 패키지 없음, 3000번 포트, 폰 접속 주소 출력)
 - 폰 테스트: ②~④는 같은 와이파이 `http://192.168.0.3:3000`(IP는 바뀔 수 있음), ⑤~⑥은 https가 필요(흔들기·공유) → Cloudflare 임시 터널 제안 예정
 - GitHub: 사용자 `dongwook0728`, 저장소 `bolttagu`(Public), 커밋 이메일은 noreply 주소
+- ⚠️ 이 PC는 Windows **스마트 앱 컨트롤**이 켜져 있어 서명 없는 파일(예: Git의 libcurl → https push)이 차단됨. 그래서 GitHub 연결은 **SSH**(Windows 기본 `C:/Windows/System32/OpenSSH/ssh.exe`, `core.sshCommand`로 지정)로 한다. 새 프로그램을 설치할 때도 서명 여부를 먼저 확인할 것
 
 **다음에 할 일:** ② 사진 불러오기 + 얼굴 인식 — MediaPipe 파일 내려받기(사용자 허락 필요) → 사진 선택·축소·EXIF 처리 → 랜드마크 점 표시
 **남은 문제:**
