@@ -4,6 +4,7 @@
 # 모델·wasm·이미지는 글자 파일이 아니므로 Git이 절대 내용을 바꾸지 않게 한다
 *.wasm binary
 *.task binary
+*.tflite binary
 *.png binary
 *.jpg binary
 *.jpeg binary

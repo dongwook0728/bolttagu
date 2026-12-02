@@ -203,6 +203,7 @@ button { font-family: inherit; color: inherit; }
 .btn:active { transform: translateY(2px) scale(0.97); box-shadow: 0 1px 0 var(--pink); }
 .btn.primary { background: var(--pink-deep); color: #fff; font-size: 17px; box-shadow: 0 3px 0 #e86d93, 0 6px 14px rgba(255, 143, 177, 0.3); }
 .btn:disabled { opacity: 0.45; }
+.dock .btn.off { display: none; } /* 지금 단계에서 필요 없는 버튼 숨김 */
 
 /* =============================================================
    기기 점검 페이지 (check.html)

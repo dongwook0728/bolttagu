@@ -28,6 +28,11 @@ export const LM = {
   noseTip: 1,
   eyeOuterR: 33,
   eyeOuterL: 263,
+  // 얼굴 윤곽선 (이마 위 → 오른쪽 → 턱 → 왼쪽 순서)
+  faceOval: [
+    10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377,
+    152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
+  ],
 };
 
 /** 두 점의 거리 */
@@ -92,19 +97,35 @@ export function rigFromLandmarks(lm) {
 }
 
 /**
- * 직접 지정한 세 점(왼쪽 볼, 오른쪽 볼, 입) → 리그
- * 얼굴 점이 없으므로 볼 사이 거리로 나머지 크기를 어림한다.
+ * 직접 지정한 점(볼 1~2개 + 입) → 리그
+ * 얼굴 점이 없으므로 볼·입 사이 거리로 얼굴 크기를 어림한다.
+ * 옆모습이나 얼굴이 반만 나온 사진을 위해 볼은 하나만 있어도 된다(cheek2 = null).
  */
 export function rigFromManual(cheek1, cheek2, mouth) {
-  let [cheekLeft, cheekRight] = cheek1.x <= cheek2.x ? [cheek1, cheek2] : [cheek2, cheek1];
-  const span = dist(cheekLeft, cheekRight); // 두 볼 사이 거리
-  const faceWidth = span * 1.45; // 보통 얼굴 폭은 볼 사이 거리의 1.4~1.5배
+  let cheekLeft = null;
+  let cheekRight = null;
+  let faceWidth;
+  let ux = 1; // 얼굴의 '가로' 방향 (얼굴이 기울어져도 그 방향을 따르도록)
+  let uy = 0;
 
-  // 볼 사이 방향(얼굴이 기울어져도 그 방향을 따르도록)
-  const ux = (cheekRight.x - cheekLeft.x) / (span || 1);
-  const uy = (cheekRight.y - cheekLeft.y) / (span || 1);
-  const half = span * 0.25; // 입 폭의 절반 ≈ 볼 사이 거리의 1/4
-  const lipHalf = span * 0.09; // 입 높이의 절반
+  if (cheek2) {
+    [cheekLeft, cheekRight] = cheek1.x <= cheek2.x ? [cheek1, cheek2] : [cheek2, cheek1];
+    const span = dist(cheekLeft, cheekRight) || 1; // 두 볼 사이 거리
+    faceWidth = span * 1.6; // 얼굴 폭 ≈ 두 볼 중심 사이 거리의 1.6배
+    ux = (cheekRight.x - cheekLeft.x) / span;
+    uy = (cheekRight.y - cheekLeft.y) / span;
+  } else {
+    // 볼 하나: 볼이 입보다 왼쪽이면 왼쪽 볼. 얼굴 폭 ≈ 볼~입 거리의 3배
+    if (cheek1.x <= mouth.x) cheekLeft = cheek1;
+    else cheekRight = cheek1;
+    faceWidth = (dist(cheek1, mouth) || 1) * 3;
+  }
+
+  const half = faceWidth * 0.16; // 입 폭의 절반
+  const lipHalf = faceWidth * 0.055; // 입 높이의 절반
+  const cheeks = [cheekLeft, cheekRight].filter(Boolean);
+  const xs = [...cheeks.map((c) => c.x), mouth.x];
+  const ys = [...cheeks.map((c) => c.y), mouth.y];
 
   return {
     manual: true,
@@ -119,10 +140,10 @@ export function rigFromManual(cheek1, cheek2, mouth) {
     faceWidth,
     cheekRadius: faceWidth * 0.2,
     box: {
-      x: cheekLeft.x - span * 0.25,
-      y: Math.min(cheekLeft.y, cheekRight.y) - span * 0.9,
-      w: span * 1.5,
-      h: span * 1.6,
+      x: Math.min(...xs) - faceWidth * 0.2,
+      y: Math.min(...ys) - faceWidth * 0.6,
+      w: Math.max(...xs) - Math.min(...xs) + faceWidth * 0.4,
+      h: Math.max(...ys) - Math.min(...ys) + faceWidth * 0.8,
     },
   };
 }

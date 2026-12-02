@@ -1,8 +1,11 @@
 // =============================================================
 // main.js — 앱의 시작점이자 '흐름' 담당
 // -------------------------------------------------------------
-// 사진 고르기 → 사진 열기 → 얼굴 찾기 → (못 찾으면) 직접 지정 → 놀기
-// 각 단계의 실제 일은 다른 파일이 하고, 여기서는 순서와 화면 전환만 관리한다.
+// 사진 고르기 → 사진 열기 → 얼굴 찾기 → (못 찾으면) 직접 지정 → 볼 만지며 놀기
+// 각 단계의 실제 일은 다른 파일이 하고, 여기서는 순서·화면 전환·매 프레임 갱신만 관리한다.
+//
+// 매 프레임 하는 일 (움직이는 볼이 있을 때만):
+//   물리 계산(physics) → 정점 이동(warp-field) → GPU로 그리기(warp-renderer)
 // =============================================================
 
 import { loadPhoto, PhotoError } from './photo-loader.js';
@@ -10,6 +13,11 @@ import { prepareFaceDetector, detectFaces, isDetectorWarm } from './face-detecto
 import { rigFromLandmarks } from './face-rig.js';
 import { ManualPicker } from './manual-picker.js';
 import { Stage } from './stage.js';
+import { WarpRenderer } from './warp-renderer.js';
+import { WarpField } from './warp-field.js';
+import { SkinPhysics } from './physics.js';
+import { PointerInput } from './input.js';
+import { segmentHair } from './hair-segmenter.js';
 import * as ui from './ui.js';
 
 const { els } = ui;
@@ -18,15 +26,26 @@ const { els } = ui;
 const state = {
   photo: null, // 현재 사진(canvas)
   faces: [], // 얼굴 리그 목록 (AI가 찾은 것 + 직접 지정한 것)
-  showDots: true, // 확인용 점 표시 여부
+  showDots: false, // 확인용 점 표시 여부
   loadToken: 0, // 사진을 연달아 고를 때 예전 작업 결과를 무시하기 위한 번호
 };
 
-const stage = new Stage(els.stage, els.photoCanvas, els.overlayCanvas);
+// WebGL2 변형 렌더러 (지원 안 하면 null → 사진만 보여주고 안내)
+let renderer = null;
+try {
+  if (WarpRenderer.isSupported()) renderer = new WarpRenderer(els.photoCanvas);
+} catch (err) {
+  console.warn('[렌더러] WebGL 초기화 실패', err);
+}
+
+const stage = new Stage(els.stage, els.photoCanvas, els.overlayCanvas, renderer);
 const picker = new ManualPicker();
+const physics = new SkinPhysics();
+let field = null; // 현재 사진의 변형장(그물)
+
+if (renderer) renderer.onRestored = () => requestFrame();
 
 // 앱이 열리자마자 얼굴 인식 AI를 미리 준비해 둔다(사진 고르는 동안 로딩이 끝나도록).
-// 여기서 실패해도 사진을 고를 때 한 번 더 시도하므로 경고만 남긴다.
 prepareFaceDetector().catch((err) => console.warn('[얼굴 인식] 미리 준비 실패', err));
 
 // ---------------- 사진 고르기 ----------------
@@ -61,14 +80,15 @@ async function handleFile(file) {
   state.photo = photo;
   state.faces = [];
   picker.reset();
+  if (renderer) renderer.setPhoto(photo);
+  rebuildFaces();
   ui.setScreen('play');
   stage.setPhoto(photo);
   stage.setScene({ faces: [], manualPoints: [] });
 
   // 첫 인식은 AI 파일(약 18MB) 받기 + 준비로 몇 초 걸리므로 안내를 다르게 한다
   ui.setBusy(isDetectorWarm() ? '얼굴을 찾는 중…' : '얼굴 인식 AI 준비 중…\n(처음 한 번만 오래 걸려요)');
-  // 안내 문구가 화면에 먼저 그려지도록 한 박자 쉬었다가 무거운 계산을 시작한다
-  await nextPaint();
+  await nextPaint(); // 안내 문구가 화면에 먼저 그려지도록 한 박자 쉬었다가 무거운 계산 시작
   let landmarkSets;
   try {
     landmarkSets = await detectFaces(photo);
@@ -83,14 +103,43 @@ async function handleFile(file) {
   ui.setBusy(null);
 
   state.faces = landmarkSets.map(rigFromLandmarks);
-  stage.setScene({ faces: state.faces });
+  rebuildFaces();
 
   if (state.faces.length === 0) {
     startManual('얼굴을 못 찾았어요. 직접 지정해 주세요');
-  } else if (state.faces.length === 1) {
-    ui.toast('얼굴을 찾았어요! 🍑');
   } else {
-    ui.toast(`얼굴 ${state.faces.length}개를 찾았어요! 🍑`);
+    const who = state.faces.length === 1 ? '얼굴을' : `얼굴 ${state.faces.length}개를`;
+    ui.toast(renderer ? `${who} 찾았어요! 볼을 잡고 당겨보세요 🍑` : `${who} 찾았어요! (이 브라우저는 볼 늘리기를 지원하지 않아요)`, 3200);
+  }
+}
+
+/** 얼굴 목록이 바뀌면: 변형 그물·볼 핸들·머리카락 층·화면 표시를 새로 만든다 */
+function rebuildFaces() {
+  physics.setFaces(state.faces);
+  if (state.photo && renderer) {
+    field = new WarpField(state.photo.width, state.photo.height, state.faces);
+    renderer.setField(field);
+    renderer.setFaceMask(field.makeFaceMask()); // 얼굴만 따로 그려서 배경이 휘지 않게
+    if (state.faces.length > 0) updateHair();
+  }
+  stage.setScene({ faces: state.faces });
+  stage.drawPhoto();
+}
+
+/**
+ * 머리카락 층 만들기 (뒤에서 조용히). 실패해도 앱은 그대로 동작한다 — 머리카락이 같이 휠 뿐.
+ * 사진을 그사이 바꿨으면 결과를 버린다.
+ */
+async function updateHair() {
+  const photo = state.photo;
+  const faces = state.faces.slice();
+  try {
+    const hair = await segmentHair(photo, faces);
+    if (photo !== state.photo) return;
+    renderer.setHairMask(hair);
+    stage.drawPhoto();
+  } catch (err) {
+    console.warn('[머리카락] 구분 실패 — 머리카락 층 없이 진행', err);
   }
 }
 
@@ -99,45 +148,108 @@ function nextPaint() {
   return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 }
 
+// ---------------- 볼 만지기 (터치 입력 → 물리) ----------------
+
+const grabs = new Map(); // pointerId → 잡고 있는 볼 핸들
+
+new PointerInput(els.stage, {
+  down(id, x, y) {
+    if (ui.getScreen() !== 'play' || !field) return false;
+    const p = stage.toPhoto(x, y);
+    // 작은 얼굴도 잡을 수 있게 화면에서 최소 70px 거리까지는 허용
+    const h = physics.pick(p, 70 / stage.view.scale);
+    if (!h) return false;
+    h.grab(p);
+    grabs.set(id, h);
+    requestFrame();
+    return true;
+  },
+  move(id, x, y) {
+    const h = grabs.get(id);
+    if (!h) return;
+    h.drag(stage.toPhoto(x, y));
+    requestFrame();
+  },
+  up(id) {
+    const h = grabs.get(id);
+    if (!h) return;
+    grabs.delete(id);
+    h.release();
+    requestFrame();
+  },
+  tap(x, y) {
+    if (ui.getScreen() === 'manual') onManualTap(x, y);
+  },
+});
+
+// ---------------- 매 프레임 갱신 ----------------
+
+let rafId = 0;
+let lastTime = 0;
+
+/** 다음 화면 그리기를 예약 (이미 예약돼 있으면 무시) */
+function requestFrame() {
+  if (rafId || !renderer) return;
+  lastTime = performance.now();
+  rafId = requestAnimationFrame(frame);
+}
+
+function frame(now) {
+  const dt = Math.max(0, (now - lastTime) / 1000);
+  lastTime = now;
+
+  physics.advance(dt);
+  if (field) {
+    field.update(physics.toWarp());
+    renderer.uploadPositions();
+  }
+  stage.drawPhoto();
+
+  // 아직 움직이는 볼이 있으면 다음 프레임도, 다 멈췄으면 쉰다(배터리 절약)
+  rafId = physics.resting ? 0 : requestAnimationFrame(frame);
+}
+
 // ---------------- 직접 지정 모드 ----------------
 
 function startManual(message) {
   picker.reset();
   ui.setScreen('manual');
-  ui.setGuide(picker.guideText);
-  stage.setScene({ manualPoints: [] });
+  refreshManual();
   if (message) ui.toast(message, 3200);
 }
 
 function endManual() {
   picker.reset();
-  stage.setScene({ manualPoints: [] });
+  refreshManual();
   ui.setScreen('play');
 }
 
-els.manualBtn.addEventListener('click', () => startManual());
+/** 직접 지정 진행 상황을 화면에 반영 (안내 문구, 찍은 점, '한쪽 볼만' 버튼) */
+function refreshManual() {
+  ui.setGuide(picker.guideText);
+  els.manualSkipBtn.classList.toggle('off', !picker.canSkip);
+  // 찍은 점에 '볼'·'입' 이름표를 붙여서 보여준다
+  const labels = ['볼', '볼', '입'];
+  const marks = picker.points
+    .map((p, i) => (p ? { x: p.x, y: p.y, label: labels[i] } : null))
+    .filter(Boolean);
+  stage.setScene({ manualPoints: marks });
+}
+
+els.manualBtn.addEventListener('click', () => {
+  physics.reset(); // 지정하는 동안 볼은 원래대로
+  grabs.clear();
+  requestFrame();
+  startManual();
+});
 els.manualCancelBtn.addEventListener('click', endManual);
 els.manualRedoBtn.addEventListener('click', () => {
   picker.reset();
-  ui.setGuide(picker.guideText);
-  stage.setScene({ manualPoints: [] });
+  refreshManual();
 });
-
-// 사진 위 '톡' 판정: 손가락을 거의 움직이지 않고(12px 이내) 짧게(0.5초 이내) 뗐을 때
-const TAP_MOVE = 12;
-const TAP_TIME = 500;
-const downs = new Map(); // pointerId → { x, y, t }
-
-els.stage.addEventListener('pointerdown', (e) => {
-  downs.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
-});
-els.stage.addEventListener('pointercancel', (e) => downs.delete(e.pointerId));
-els.stage.addEventListener('pointerup', (e) => {
-  const d = downs.get(e.pointerId);
-  downs.delete(e.pointerId);
-  if (!d) return;
-  const isTap = Math.hypot(e.clientX - d.x, e.clientY - d.y) < TAP_MOVE && performance.now() - d.t < TAP_TIME;
-  if (isTap && ui.getScreen() === 'manual') onManualTap(e.clientX, e.clientY);
+els.manualSkipBtn.addEventListener('click', () => {
+  picker.skip();
+  refreshManual();
 });
 
 function onManualTap(clientX, clientY) {
@@ -148,19 +260,20 @@ function onManualTap(clientX, clientY) {
   }
   const rig = picker.add(p);
   if (!rig) {
-    // 아직 점이 더 필요함 → 찍은 점 보여주고 다음 안내
-    stage.setScene({ manualPoints: picker.points });
-    ui.setGuide(picker.guideText);
+    refreshManual(); // 아직 점이 더 필요함 → 찍은 점 보여주고 다음 안내
     return;
   }
   state.faces.push(rig);
-  stage.setScene({ faces: state.faces, manualPoints: [] });
+  rebuildFaces();
+  refreshManual();
   ui.setScreen('play');
-  ui.toast('볼을 지정했어요! 🍑');
+  ui.toast('볼을 지정했어요! 잡고 당겨보세요 🍑');
 }
 
-// ---------------- 점 보이기/숨기기 ----------------
+// ---------------- 점 보이기/숨기기 (확인용) ----------------
 
+ui.setDotsButton(state.showDots);
+stage.setScene({ showDots: state.showDots });
 els.dotsBtn.addEventListener('click', () => {
   state.showDots = !state.showDots;
   ui.setDotsButton(state.showDots);
@@ -171,4 +284,4 @@ els.dotsBtn.addEventListener('click', () => {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 // 개발자 확인용: 브라우저 콘솔에서 상태를 들여다볼 수 있게 (앱 동작에는 영향 없음)
-window.__bolttagu = { state, stage, handleFile };
+window.__bolttagu = { state, stage, physics, renderer, get field() { return field; }, handleFile };

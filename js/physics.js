@@ -1,0 +1,304 @@
+// =============================================================
+// physics.js — 볼의 '피부 같은' 움직임
+// -------------------------------------------------------------
+// 볼 하나 = 핸들 하나. 핸들은 '원래 자리에서 얼마나 밀려났는가'(d)와 속도(v)를 가진다.
+//
+// ■ 잡고 있을 때
+//   · 손가락이 움직인 만큼(raw) 볼이 따라오되, 많이 당길수록 덜 따라온다(뻑뻑해짐).
+//       d = L · tanh(|raw| / L) · (raw 방향)
+//     tanh 는 처음엔 직선(1:1로 따라옴)이다가 점점 L 에 다가가며 멈추는 곡선이다.
+//     L(최대 이동량)은 변형 반경의 55% → warp-field 의 '접힘 없는 한계(65%)'보다 작다.
+//   · 아무리 멀리 당겨도 손가락을 떼기 전까지는 놓치지 않는다 — 한계(L)에서 버티며 유지된다.
+//   · 핸들은 '어디서 늘릴지(center)'와 '어디를 누르는지(pressPoint)'를 따로 기억한다.
+//     입 쪽으로 밀면 warp-field 가 pressPoint 를 중심으로 '찌부' 모양을 만든다.
+//
+// ■ 놓았을 때: 감쇠 스프링
+//     가속도 = −ω²·(1 + β·(|d|/L)²)·d − 2ζω·v
+//   · ω(고유 진동수): 클수록 빨리 돌아온다 (3.2Hz)
+//   · ζ(감쇠비): 1이면 출렁임 없이 멈춤, 작을수록 많이 출렁임. 0.55 = 한 번 살짝 출렁
+//   · β: 많이 늘어난 상태일수록 더 세게 당겨지는 비선형 탄성 (진짜 피부처럼)
+//
+// ■ 고정 시간 간격
+//   화면 주사율(60/90/120Hz)이나 순간 끊김과 상관없이 같은 느낌이 나도록,
+//   항상 1/120초 단위로 잘라서 계산한다.
+// =============================================================
+
+/** 피부 느낌 설정값 (6단계 '말랑함 슬라이더'가 이 값들을 바꾼다) */
+export const SKIN = {
+  frequency: 3.2, // 돌아오는 빠르기 (Hz)
+  damping: 0.55, // 감쇠비 ζ (작을수록 출렁) — 한 번 살짝(약 12%) 넘어갔다 돌아옴
+  stiffening: 1.2, // β: 늘어날수록 단단해지는 정도
+  limitRatio: 0.55, // 최대 이동량 L = 변형 반경 × 이 값 (접힘 없는 한계 0.65보다 작게)
+  followRate: 45, // 잡고 있을 때 손가락을 따라붙는 빠르기 (클수록 즉각적)
+};
+
+const STEP = 1 / 120; // 물리 계산 간격 (초)
+const MAX_FRAME = 1 / 20; // 한 프레임이 이보다 길면(앱 전환 등) 잘라서 폭주를 막는다
+
+export class CheekHandle {
+  /**
+   * @param {object} o
+   * @param {{x:number,y:number}} o.rest 볼 중심 (사진 좌표)
+   * @param {number} o.radius 변형 반경 (사진 px)
+   * @param {{x:number,y:number}} o.outward 얼굴 바깥쪽 방향 (단위 벡터)
+   * @param {{x:number,y:number}} o.gather 찌부할 때 살이 모이는 곳 (입 가운데)
+   * @param {number} o.edgeDist 볼 중심 ~ 얼굴 옆선 거리 (사진 px)
+   * @param {{out:number, in:number, side:number}} o.reach 잡을 수 있는 거리 (바깥쪽/안쪽/위아래)
+   * @param {number} o.centerSlack 늘릴 때 변형 중심이 볼 중심에서 벗어날 수 있는 거리
+   */
+  constructor({ rest, radius, outward, gather, edgeDist, reach, centerSlack }) {
+    this.rest = { ...rest };
+    this.center = { ...rest }; // 늘릴 때 변형의 중심 (손가락 쪽으로 살짝 이동)
+    this.pressPoint = { ...rest }; // 찌부할 때 변형의 중심 = 손가락이 누르는 곳 (얼굴 옆선까지)
+    this.radius = radius;
+    this.outward = outward;
+    this.gather = gather;
+    this.edgeDist = edgeDist;
+    this.reach = reach;
+    this.centerSlack = centerSlack;
+    this.d = { x: 0, y: 0 }; // 밀려난 양
+    this.v = { x: 0, y: 0 }; // 속도
+    this.target = { x: 0, y: 0 }; // 잡고 있을 때 따라갈 목표
+    this.grabbed = false;
+    this.grabStart = null; // 잡은 순간 손가락 위치
+    this.rawBase = { x: 0, y: 0 }; // 잡은 순간 이미 밀려나 있던 양(움직이는 볼을 다시 잡을 때 튀지 않게)
+  }
+
+  get limit() {
+    return this.radius * SKIN.limitRatio;
+  }
+
+  /**
+   * 손가락 위치 p 가 이 볼을 잡을 수 있으면 '가까운 정도'(0~1, 작을수록 가까움), 아니면 Infinity.
+   * 잡는 범위는 타원: 얼굴 바깥쪽으로 길게(볼 옆 멀리서도 잡히게), 안쪽(코·입 쪽)은 짧게.
+   * @param {number} minGrab 어느 방향이든 최소 이 거리까지는 잡히게 (작은 얼굴 대비)
+   */
+  hitDistance(p, minGrab = 0) {
+    const ox = p.x - (this.rest.x + this.d.x);
+    const oy = p.y - (this.rest.y + this.d.y);
+    const a = ox * this.outward.x + oy * this.outward.y; // 바깥쪽(+) / 안쪽(−) 성분
+    const b = -ox * this.outward.y + oy * this.outward.x; // 위아래 성분
+    const ra = Math.max(a >= 0 ? this.reach.out : this.reach.in, minGrab);
+    const rb = Math.max(this.reach.side, minGrab);
+    const rho = Math.hypot(a / ra, b / rb);
+    return rho <= 1 ? rho : Infinity;
+  }
+
+  grab(p) {
+    const L = this.limit;
+    const moving = Math.hypot(this.d.x, this.d.y) > 0.5;
+    if (!moving) {
+      // 가만히 있는 볼: 손가락을 댄 쪽으로 변형 중심을 옮긴다.
+      //  · 늘리기용 중심: 볼 안쪽에서만 살짝 (볼 옆·얼굴 밖을 눌러도 볼 전체가 퍼지며 늘어나게)
+      //  · 찌부용 중심: 얼굴 옆선까지 (손가락이 누르는 자리가 '파이도록')
+      this.center = offsetToward(this.rest, p, this.centerSlack);
+      this.pressPoint = offsetToward(this.rest, p, this.edgeDist * 0.85);
+      this.d = { x: 0, y: 0 };
+    }
+    // 이미 밀려나 있는 만큼을 tanh 의 역함수로 되돌려 시작점으로 삼는다
+    const len = Math.hypot(this.d.x, this.d.y);
+    const raw = len > 1e-6 ? (L * Math.atanh(Math.min(len / L, 0.98))) / len : 1;
+    this.rawBase = { x: this.d.x * raw, y: this.d.y * raw };
+    this.grabStart = { x: p.x, y: p.y };
+    this.target = { ...this.d };
+    this.grabbed = true;
+  }
+
+  /**
+   * 손가락 이동
+   * @param {{x:number,y:number}} p 손가락 위치 (사진 좌표)
+   */
+  drag(p) {
+    if (!this.grabbed) return;
+    const L = this.limit;
+    const rx = this.rawBase.x + p.x - this.grabStart.x;
+    const ry = this.rawBase.y + p.y - this.grabStart.y;
+    const len = Math.hypot(rx, ry);
+    // 당길수록 뻑뻑하게. 멀리 가도 L 에 붙어서 유지 (손가락 방향은 계속 따라감)
+    const k = len > 1e-6 ? (L * Math.tanh(len / L)) / len : 1;
+    this.target = { x: rx * k, y: ry * k };
+  }
+
+  release() {
+    this.grabbed = false;
+    // 손을 놓는 순간의 속도가 너무 크면 과하게 출렁이므로 제한
+    const L = this.limit;
+    const maxV = 2 * Math.PI * SKIN.frequency * L * 1.2;
+    const sp = Math.hypot(this.v.x, this.v.y);
+    if (sp > maxV) {
+      this.v.x *= maxV / sp;
+      this.v.y *= maxV / sp;
+    }
+  }
+
+  /** 1/120초만큼 시간 진행 */
+  step(dt) {
+    if (this.grabbed) {
+      // 목표(손가락)를 향해 지수적으로 빠르게 따라붙기 — 떨림 없이 부드럽고, 놓을 때 쓸 속도도 얻는다
+      const a = 1 - Math.exp(-SKIN.followRate * dt);
+      const nx = this.d.x + (this.target.x - this.d.x) * a;
+      const ny = this.d.y + (this.target.y - this.d.y) * a;
+      // 속도는 살짝 평활(흔들림 방지)
+      this.v.x = this.v.x * 0.5 + ((nx - this.d.x) / dt) * 0.5;
+      this.v.y = this.v.y * 0.5 + ((ny - this.d.y) / dt) * 0.5;
+      this.d.x = nx;
+      this.d.y = ny;
+      return;
+    }
+
+    // 감쇠 스프링 (반-암시적 오일러: 속도 먼저, 위치 나중 → 안정적)
+    const w = 2 * Math.PI * SKIN.frequency;
+    const L = this.limit;
+    const stretch = (this.d.x * this.d.x + this.d.y * this.d.y) / (L * L);
+    const k = w * w * (1 + SKIN.stiffening * stretch);
+    const c = 2 * SKIN.damping * w;
+    this.v.x += (-k * this.d.x - c * this.v.x) * dt;
+    this.v.y += (-k * this.d.y - c * this.v.y) * dt;
+    this.d.x += this.v.x * dt;
+    this.d.y += this.v.y * dt;
+
+    // 출렁이다가도 한계를 넘지 않게
+    const len = Math.hypot(this.d.x, this.d.y);
+    if (len > L * 1.05) {
+      this.d.x *= (L * 1.05) / len;
+      this.d.y *= (L * 1.05) / len;
+    }
+
+    // 충분히 멈췄으면 정확히 0으로 (계산 멈추고 배터리 아끼기)
+    if (len < 0.05 && Math.hypot(this.v.x, this.v.y) < 0.5) {
+      this.d.x = this.d.y = this.v.x = this.v.y = 0;
+    }
+  }
+
+  get resting() {
+    return !this.grabbed && this.d.x === 0 && this.d.y === 0 && this.v.x === 0 && this.v.y === 0;
+  }
+
+  /** warp-field 가 쓰는 형태 */
+  toWarp() {
+    return {
+      cx: this.center.x, // 늘리기 중심
+      cy: this.center.y,
+      px: this.pressPoint.x, // 찌부 중심(누르는 곳)
+      py: this.pressPoint.y,
+      gx: this.gather.x, // 살이 모이는 곳(입 가운데)
+      gy: this.gather.y,
+      dx: this.d.x,
+      dy: this.d.y,
+      r: this.radius,
+      limit: this.limit,
+      face: this.faceIndex, // 몇 번째 얼굴의 볼인지 (입 모양 계산용)
+      side: this.side, // 'left' | 'right' (화면 기준)
+    };
+  }
+}
+
+/** from 에서 to 쪽으로, 최대 maxLen 만큼 옮긴 점 */
+function offsetToward(from, to, maxLen) {
+  const ox = to.x - from.x;
+  const oy = to.y - from.y;
+  const len = Math.hypot(ox, oy);
+  const k = len > maxLen ? maxLen / len : 1;
+  return { x: from.x + ox * k, y: from.y + oy * k };
+}
+
+function normalize(x, y) {
+  const len = Math.hypot(x, y) || 1;
+  return { x: x / len, y: y / len };
+}
+
+/** 볼 중심에서 얼굴 옆선(귀 앞)까지 바깥쪽 거리. 직접 지정한 얼굴은 얼굴 폭으로 어림 */
+function cheekToEdge(rig, cheek, outward) {
+  const fw = rig.faceWidth;
+  if (!rig.landmarks) return fw * 0.2;
+  let best = 0;
+  for (const i of [234, 454]) {
+    const e = rig.landmarks[i];
+    best = Math.max(best, (e.x - cheek.x) * outward.x + (e.y - cheek.y) * outward.y);
+  }
+  return Math.max(fw * 0.1, best);
+}
+
+/** 모든 볼 핸들을 한꺼번에 관리 */
+export class SkinPhysics {
+  constructor() {
+    this.handles = [];
+    this.acc = 0; // 아직 계산 안 한 남은 시간
+  }
+
+  /** 얼굴 리그 목록으로 핸들(얼굴마다 볼 2개)을 만든다 */
+  setFaces(faces) {
+    this.handles = [];
+    faces.forEach((rig, faceIndex) => {
+      const fw = rig.faceWidth;
+      const radius = fw * 0.42; // 변형 반경: 얼굴 폭의 42% (넓을수록 볼 전체가 퍼지며 늘어남)
+      // 얼굴의 '가로' 방향 (화면 왼쪽 → 오른쪽). 얼굴이 기울어도 그 방향을 따른다
+      const axis = normalize(rig.mouthRight.x - rig.mouthLeft.x, rig.mouthRight.y - rig.mouthLeft.y);
+      for (const side of ['left', 'right']) {
+        const rest = side === 'left' ? rig.cheekLeft : rig.cheekRight;
+        if (!rest) continue; // 직접 지정에서 볼을 하나만 찍은 경우
+        const outward = side === 'left' ? { x: -axis.x, y: -axis.y } : axis;
+        const edgeDist = cheekToEdge(rig, rest, outward);
+        const h = new CheekHandle({
+          rest,
+          radius,
+          outward,
+          gather: rig.mouthCenter,
+          edgeDist,
+          // 잡는 범위: 바깥쪽은 얼굴 옆선에서 얼굴 폭의 70%만큼 더 (볼 옆 멀리서 잡고 찌부할 수 있게),
+          // 위아래는 55%, 안쪽(코·입 쪽)은 30%
+          reach: { out: edgeDist + fw * 0.7, in: fw * 0.3, side: fw * 0.55 },
+          centerSlack: rig.cheekRadius * 0.5,
+        });
+        h.faceIndex = faceIndex;
+        h.side = side;
+        this.handles.push(h);
+      }
+    });
+  }
+
+  /**
+   * 손가락 위치에서 가장 가까운 '아직 안 잡힌' 볼
+   * @param {{x:number,y:number}} p 사진 좌표
+   * @param {number} minGrab 화면에서 최소 이 거리(사진 px 환산)까지는 잡히게 (작은 얼굴 대비)
+   */
+  pick(p, minGrab = 0) {
+    let best = null;
+    let bestD = Infinity;
+    for (const h of this.handles) {
+      if (h.grabbed) continue;
+      const d = h.hitDistance(p, minGrab);
+      if (d < bestD) {
+        bestD = d;
+        best = h;
+      }
+    }
+    return best;
+  }
+
+  /** 지난 프레임 이후 흐른 시간만큼 계산 */
+  advance(frameDt) {
+    this.acc += Math.min(frameDt, MAX_FRAME);
+    while (this.acc >= STEP) {
+      for (const h of this.handles) h.step(STEP);
+      this.acc -= STEP;
+    }
+  }
+
+  get resting() {
+    return this.handles.every((h) => h.resting);
+  }
+
+  toWarp() {
+    return this.handles.map((h) => h.toWarp());
+  }
+
+  /** 모두 원래대로 */
+  reset() {
+    for (const h of this.handles) {
+      h.grabbed = false;
+      h.d = { x: 0, y: 0 };
+      h.v = { x: 0, y: 0 };
+    }
+  }
+}

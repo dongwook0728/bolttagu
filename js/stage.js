@@ -7,7 +7,8 @@
 //   → 화면을 돌리거나 크기가 바뀌어도 얼굴 위치가 어긋나지 않는다.
 // · 위에 겹친 투명 캔버스(overlay)에 얼굴 점·조절점을 그린다(확인용).
 //
-// 3단계에서 사진 그리기는 WebGL(변형 렌더러)로 바뀌고, 배치·좌표 변환은 그대로 쓴다.
+// · 사진 자체는 WebGL 변형 렌더러(warp-renderer.js)가 그린다.
+//   WebGL2가 없는 브라우저에서는 변형 없이 일반 2D로 사진만 보여준다.
 // =============================================================
 
 const COLORS = {
@@ -26,11 +27,13 @@ export class Stage {
    * @param {HTMLElement} el 사진 영역 요소
    * @param {HTMLCanvasElement} photoCanvas 사진을 그릴 캔버스
    * @param {HTMLCanvasElement} overlayCanvas 점을 그릴 캔버스
+   * @param {import('./warp-renderer.js').WarpRenderer|null} renderer 변형 렌더러 (없으면 2D)
    */
-  constructor(el, photoCanvas, overlayCanvas) {
+  constructor(el, photoCanvas, overlayCanvas, renderer = null) {
     this.el = el;
     this.photoCanvas = photoCanvas;
     this.overlayCanvas = overlayCanvas;
+    this.renderer = renderer;
     this.photo = null; // 현재 사진(canvas)
     this.scene = { faces: [], manualPoints: [], showDots: true };
 
@@ -93,6 +96,11 @@ export class Stage {
   }
 
   drawPhoto() {
+    if (this.renderer) {
+      this.renderer.render(this.view);
+      return;
+    }
+    // WebGL2가 없을 때: 변형 없이 사진만
     const ctx = this.photoCanvas.getContext('2d');
     const { dpr, scale, offsetX, offsetY } = this.view;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -144,10 +152,11 @@ function drawRig(ctx, rig, px, number) {
     }
   }
 
-  // ② 볼: 잡을 수 있는 범위를 점선 원으로
+  // ② 볼: 볼 범위를 점선 원으로 (직접 지정에서 한쪽만 찍었으면 하나만)
+  const cheeks = [rig.cheekLeft, rig.cheekRight].filter(Boolean);
   ctx.lineWidth = 2.5 * px;
   ctx.setLineDash([6 * px, 5 * px]);
-  for (const c of [rig.cheekLeft, rig.cheekRight]) {
+  for (const c of cheeks) {
     circle(ctx, c.x, c.y, rig.cheekRadius);
     ctx.fillStyle = COLORS.cheekFill;
     ctx.fill();
@@ -155,7 +164,7 @@ function drawRig(ctx, rig, px, number) {
     ctx.stroke();
   }
   ctx.setLineDash([]);
-  for (const c of [rig.cheekLeft, rig.cheekRight]) {
+  for (const c of cheeks) {
     circle(ctx, c.x, c.y, 6 * px);
     ctx.fillStyle = COLORS.cheekLine;
     ctx.fill();
@@ -186,19 +195,19 @@ function drawRig(ctx, rig, px, number) {
   }
 }
 
-/** 직접 지정 모드에서 찍은 점: 1(왼볼) 2(오른볼) 3(입) 번호가 적힌 분홍 동그라미 */
+/** 직접 지정 모드에서 찍은 점: '볼'·'입' 이름표가 적힌 분홍 동그라미 */
 function drawManualPoints(ctx, points, px) {
-  points.forEach((p, i) => {
-    circle(ctx, p.x, p.y, 16 * px);
+  points.forEach((p) => {
+    circle(ctx, p.x, p.y, 18 * px);
     ctx.fillStyle = '#fff';
     ctx.fill();
     ctx.lineWidth = 3 * px;
     ctx.strokeStyle = COLORS.manual;
     ctx.stroke();
     ctx.fillStyle = COLORS.label;
-    ctx.font = `800 ${16 * px}px sans-serif`;
+    ctx.font = `800 ${14 * px}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(i + 1), p.x, p.y + 1 * px);
+    ctx.fillText(p.label, p.x, p.y + 1 * px);
   });
 }

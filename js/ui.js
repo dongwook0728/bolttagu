@@ -19,6 +19,7 @@ export const els = {
   dotsBtn: $('dotsBtn'),
   manualCancelBtn: $('manualCancelBtn'),
   manualRedoBtn: $('manualRedoBtn'),
+  manualSkipBtn: $('manualSkipBtn'),
   guide: $('guide'),
   busy: $('busy'),
   busyText: $('busyText'),
