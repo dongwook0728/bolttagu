@@ -12,8 +12,9 @@
 //   ① 배경 층: 같은 그물, 배경용 정점 위치(얼굴 쪽 빈틈을 채우는 움직임만) — 배경이 볼을 따라 휘지 않게
 //   ② 얼굴 층: 변형된 사진을 '얼굴 투명도 지도'로 오려서 덮는다. 지도도 사진에 붙어 같이 움직이므로
 //      볼이 부풀면 얼굴이 가만히 있는 배경 위로 덮인다. 찌부 음영도 이 층에만.
-//   ③ 머리카락 층: 변형하지 않은 원래 사진을 '머리카락 투명도 지도'로 오려서 맨 위에 덮는다.
-//      → 볼이 움직여도 머리카락은 제자리에 있고, 볼은 머리카락 뒤로 지나간다.
+//   ③ 머리카락 층: 사진을 '머리카락 투명도 지도'로 오려서 맨 위에 덮는다. 머리카락용 정점 위치는
+//      볼이 얼굴 안팎으로 움직인 만큼만 따라간다 → 볼을 늘리면 머리카락이 같이 밀려나고, 찌부하면 같이
+//      들어오고, 위아래로 움직일 땐 머리카락은 제자리, 볼은 그 뒤로 지나간다 (warp-field.js 의 apply)
 // =============================================================
 
 const VERTEX_SHADER = `#version 300 es
@@ -44,31 +45,6 @@ void main() {
   vec3 c = min(texture(u_tex, v_uv).rgb * v_shade, vec3(1.0));
   float a = u_useMask ? texture(u_mask, v_uv).r : 1.0;
   outColor = vec4(c * a, a); // 미리 곱한 알파(premultiplied)
-}`;
-
-// 머리카락 층: 사진 전체를 덮는 사각형 하나, 변형 없음
-const HAIR_VERTEX_SHADER = `#version 300 es
-in vec2 a_pos;       // 사진 px (네 모서리)
-uniform vec3 u_view;
-uniform vec2 u_size;
-uniform vec2 u_photo; // 사진 크기 px
-out vec2 v_uv;
-void main() {
-  vec2 css = a_pos * u_view.x + u_view.yz;
-  vec2 clip = css / u_size * 2.0 - 1.0;
-  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
-  v_uv = a_pos / u_photo;
-}`;
-
-const HAIR_FRAGMENT_SHADER = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-uniform sampler2D u_tex;  // 원래 사진
-uniform sampler2D u_hair; // 머리카락 투명도 (r 채널)
-out vec4 outColor;
-void main() {
-  float a = texture(u_hair, v_uv).r;
-  outColor = vec4(texture(u_tex, v_uv).rgb * a, a); // 미리 곱한 알파(premultiplied)
 }`;
 
 export class WarpRenderer {
@@ -133,28 +109,16 @@ export class WarpRenderer {
 
     this.vao = gl.createVertexArray(); // 얼굴 층
     this.bgVao = gl.createVertexArray(); // 배경 층
+    this.hairVao = gl.createVertexArray(); // 머리카락 층
     this.posBuffer = gl.createBuffer();
     this.bgPosBuffer = gl.createBuffer();
+    this.hairPosBuffer = gl.createBuffer();
     this.maskTexture = gl.createTexture();
     this.uvBuffer = gl.createBuffer();
     this.shadeBuffer = gl.createBuffer();
     this.indexBuffer = gl.createBuffer();
     this.texture = gl.createTexture();
     this.indexCount = 0;
-
-    // 머리카락 층 준비
-    const hp = link(gl, HAIR_VERTEX_SHADER, HAIR_FRAGMENT_SHADER);
-    this.hairProgram = hp;
-    this.hairLoc = {
-      pos: gl.getAttribLocation(hp, 'a_pos'),
-      view: gl.getUniformLocation(hp, 'u_view'),
-      size: gl.getUniformLocation(hp, 'u_size'),
-      photo: gl.getUniformLocation(hp, 'u_photo'),
-      tex: gl.getUniformLocation(hp, 'u_tex'),
-      hair: gl.getUniformLocation(hp, 'u_hair'),
-    };
-    this.hairVao = gl.createVertexArray();
-    this.hairQuad = gl.createBuffer();
     this.hairTexture = gl.createTexture();
   }
 
@@ -184,15 +148,6 @@ export class WarpRenderer {
     this.hair = null; // 새 사진이면 머리카락 지도도 새로 만들어야 한다
     if (this.lost) return;
     const gl = this.gl;
-
-    // 머리카락 층 사각형 = 사진 크기
-    gl.bindVertexArray(this.hairVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.hairQuad);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, photo.width, 0, 0, photo.height, photo.width, photo.height]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(this.hairLoc.pos);
-    gl.vertexAttribPointer(this.hairLoc.pos, 2, gl.FLOAT, false, 0, 0);
-    gl.bindVertexArray(null);
-
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, photo);
@@ -230,18 +185,23 @@ export class WarpRenderer {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, field.indices, gl.STATIC_DRAW);
     this.indexCount = field.indices.length;
 
-    // 배경 층: 같은 uv·삼각형, 위치만 배경용. 음영은 없음(항상 1)
-    gl.bindVertexArray(this.bgVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.bgPosBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, field.positionsBg, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(this.loc.pos);
-    gl.vertexAttribPointer(this.loc.pos, 2, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuffer);
-    gl.enableVertexAttribArray(this.loc.uv);
-    gl.vertexAttribPointer(this.loc.uv, 2, gl.FLOAT, false, 0, 0);
-    gl.disableVertexAttribArray(this.loc.shade);
-    gl.vertexAttrib1f(this.loc.shade, 1);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+    // 배경 층·머리카락 층: 같은 uv·삼각형, 위치만 각자 것. 음영은 없음(항상 1)
+    for (const [vao, buffer, data] of [
+      [this.bgVao, this.bgPosBuffer, field.positionsBg],
+      [this.hairVao, this.hairPosBuffer, field.positionsHair],
+    ]) {
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(this.loc.pos);
+      gl.vertexAttribPointer(this.loc.pos, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuffer);
+      gl.enableVertexAttribArray(this.loc.uv);
+      gl.vertexAttribPointer(this.loc.uv, 2, gl.FLOAT, false, 0, 0);
+      gl.disableVertexAttribArray(this.loc.shade);
+      gl.vertexAttrib1f(this.loc.shade, 1);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+    }
 
     gl.bindVertexArray(null);
   }
@@ -256,6 +216,8 @@ export class WarpRenderer {
     gl.bufferSubData(gl.ARRAY_BUFFER, f.dirtyFrom * 8, f.positions, f.dirtyFrom * 2, n * 2);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.bgPosBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, f.dirtyFrom * 8, f.positionsBg, f.dirtyFrom * 2, n * 2);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.hairPosBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, f.dirtyFrom * 8, f.positionsHair, f.dirtyFrom * 2, n * 2);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.shadeBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, f.dirtyFrom * 4, f.shade, f.dirtyFrom, n);
   }
@@ -302,24 +264,17 @@ export class WarpRenderer {
       gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_INT, 0);
     }
 
-    // ③ 머리카락 층 (변형 없는 원래 사진을 머리카락 모양으로 오려서 위에 덮기)
+    // ③ 머리카락 층 (머리카락 모양으로 오려서 맨 위에. 볼이 바깥으로 미는 만큼만 같이 밀려남)
     if (this.hair) {
-      gl.useProgram(this.hairProgram);
-      gl.bindVertexArray(this.hairVao);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.texture);
-      gl.uniform1i(this.hairLoc.tex, 0);
       gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, this.hairTexture);
-      gl.uniform1i(this.hairLoc.hair, 1);
-      gl.uniform3f(this.hairLoc.view, view.scale, view.offsetX, view.offsetY);
-      gl.uniform2f(this.hairLoc.size, view.cssW, view.cssH);
-      gl.uniform2f(this.hairLoc.photo, this.photo.width, this.photo.height);
+      gl.bindTexture(gl.TEXTURE_2D, this.hairTexture); // 투명도 지도만 머리카락 것으로 바꿔 같은 프로그램 사용
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(this.loc.useMask, 1);
+      gl.bindVertexArray(this.hairVao);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_INT, 0);
       gl.disable(gl.BLEND);
-      gl.activeTexture(gl.TEXTURE0);
     }
     gl.bindVertexArray(null);
   }

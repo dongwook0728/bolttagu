@@ -25,6 +25,10 @@
 //   ③ 입 모임: 양쪽에서 밀린 만큼 입이 가로로 좁아지고 입술은 위아래로 두툼해진다(뽀뽀 입).
 //              한쪽만 누르면 입이 반대쪽으로 밀린다.
 //
+// ■ 볼-입 연동 (mouth-link.js)
+//   입 주변은 볼 이동량 대신 '한 박자 늦은' 이동량을 섞어 써서 입이 볼을 늦게 따라온다.
+//   입 모임(③)도 늦은 값으로 계산하고, 늘리기에는 입꼬리 따라가기·입술 얇아짐을 더한다.
+//
 // ■ 입체감 (computeShading)
 //   사진은 평면이라 모양만 바꾸면 '사진을 구긴' 느낌이 난다. 그래서 정점마다 높이(손가락 자국은 오목,
 //   부푼 볼·나온 입술은 볼록)를 정하고, 위쪽에서 비추는 빛을 얼마나 받는지로 밝기를 바꾼다.
@@ -56,6 +60,7 @@
 // =============================================================
 
 import { LM } from './face-rig.js';
+import { mouthWeight, addMouthLink } from './mouth-link.js';
 
 // 고정할 부위 (MediaPipe Face Mesh 점 번호). 점들을 감싸는 '볼록 다각형'을 통째로 고정한다.
 // (점만 고정하면 콧구멍 사이 같은 빈틈이 살짝 움직여서, 볼을 밀 때 그 틈에서 그림이 접힌다)
@@ -87,12 +92,38 @@ const STRETCH_BULGE = 0.08; // 늘릴 때 늘어난 쪽이 살짝 얇아지는 �
 //   (1−s²)⁴ 의 최대 기울기는 1.9/범위. 가로·아래는 최대 이동량 0.55r 에서도 1 미만이라 접히지 않는다.
 //   위쪽(0.8r)은 위로 끝까지 당기면 1을 넘을 수 있지만, 그때는 접힘 검사(λ)가 줄여 준다 (위로 당기기는 원래 눈 때문에 λ로 제한됨)
 export const STRETCH = {
-  across: 1.3, // 가로 범위
+  across: 1.3, // 가로 범위 (입·코 쪽)
+  out: 1.3, // 가로 범위 (얼굴 바깥쪽)
   up: 0.8, // 위(광대) 쪽 범위 (넓으면 광대까지 딸려 가고, 너무 좁으면 늘린 볼 위쪽 윤곽이 꺾인다)
   down: 1.6, // 아래(턱) 쪽 범위 (넓게 → 볼을 당기면 턱선도 같이 끌려와 윤곽이 한 곡선으로 이어진다)
   height: 0.2, // 당겨진 피부가 솟는 높이 (음영용, 이동량 대비)
   soften: 1.4, // 늘리는 양 완화: 손가락 이동 x → soften·L·tanh(x / (soften·L))  (L = 최대 이동량)
   //            조금 당길 땐 거의 그대로 따라오고, 끝까지 당기면 약 14% 덜 늘어난다 (클수록 덜 줄어듦)
+  gain: 0.85, // 늘리는 양 전체 배율 (1 은 조금 과하다는 의견 → 줄임. round 로 둥글게 채운 만큼 체감은 약 10% 감소)
+  round: 0.8, // 볼 끝 모양: w = w₄·(1 + round·(1 − w₄)·g),  w₄ = (1−s²)⁴, g = 당기는 방향의 '옆' 정도(0~1)
+  //            0 이면 가장 많이 나온 곳이 뾰족해서, 옆으로 늘리면 얼굴 윤곽이 뾰족한 혹처럼 튀어나왔다.
+  //            당기는 방향의 옆으로만 꼭대기 근처를 둥글게 채운다 (최대값 1 과 앞뒤 모양은 그대로)
+};
+
+// 위로 당기기 (볼을 밀어 올리기) — 따로 처리한다
+//   위쪽엔 고정된 눈이 있어서 볼을 그대로 올리면 눈 밑 살이 심하게 눌리고, 접힘 방지가 변형 '전체'를
+//   40% 정도로 줄여 버려 손가락을 따라오지 않고 걸린 느낌이 났다. 아래쪽 범위가 넓어 턱선까지 들려서
+//   얼굴 아래가 짧아 보이기도 했다. 그래서 위로 가는 성분만:
+//   · 이동량을 미리 부드럽게 제한하고 (눈 밑이 접히기 전까지만 → 접힘 방지가 전체를 줄이지 않게)
+//   · 아래(턱) 쪽 범위를 좁혀 턱은 거의 그대로 두고
+//   · 대신 밀려 올라간 살이 눈 밑에서 동그랗게 뭉친다 (웃을 때 '애플존'처럼 볼이 둥글게 솟음)
+export const LIFT = {
+  limit: 0.5, // 위로 가는 최대 이동량 = 볼 최대 이동량 × 이 값 (tanh 로 부드럽게)
+  across: 1.1, // 가로 범위 — 입·코 쪽 (늘리기 반경 r 대비)
+  out: 0.55, // 가로 범위 — 얼굴 바깥쪽 (좁게 → 얼굴 윤곽은 거의 그대로, 볼 안쪽 살만 올라간다.
+  //           넓으면 윤곽이 머리카락(고정) 밑으로 올라가면서 볼 옆이 각지게 튀어나와 보였다)
+  up: 0.8, // 위(눈) 쪽 범위
+  down: 0.9, // 아래(턱) 쪽 범위 (좁게 → 턱이 덜 들린다)
+  apple: 0.3, // 볼이 둥글게 뭉치는 양 (위로 민 양 대비. 볼은 눈 밑에 막혀 조금만 올라가므로 나머지는 뭉침으로 보여준다)
+  appleRadius: 0.3, // 뭉치는 볼 크기 (얼굴 폭 대비)
+  appleUp: 0.06, // 뭉치는 중심 = 볼 중심에서 위로 이만큼 (얼굴 폭 대비)
+  dome: 0.5, // 뭉친 볼 높이 (음영용, 위로 민 양 대비)
+  appleOut: 0.3, // 얼굴 바깥쪽으로 미는 양 (1 = 사방으로 똑같이. 크면 볼 옆 윤곽이 각지게 튀어나온다)
 };
 const LAMBDA_RISE = 0.05; // 접힘 방지로 줄였던 비율을 프레임마다 되돌리는 양
 
@@ -156,7 +187,7 @@ export class WarpField {
     const n = cols * rows;
     this.count = n;
 
-    // 정점의 원래 위치(rest), 현재 위치(얼굴 층 positions / 배경 층 positionsBg), 텍스처 좌표(uv)
+    // 정점의 원래 위치(rest), 현재 위치(얼굴 층 positions / 배경 층 positionsBg / 머리카락 층 positionsHair), 텍스처 좌표(uv)
     this.rest = new Float32Array(n * 2);
     this.uv = new Float32Array(n * 2);
     for (let r = 0; r < rows; r++) {
@@ -170,6 +201,7 @@ export class WarpField {
     }
     this.positions = this.rest.slice();
     this.positionsBg = this.rest.slice();
+    this.positionsHair = this.rest.slice();
     this.dispX = new Float32Array(n);
     this.dispY = new Float32Array(n);
     this.shade = new Float32Array(n).fill(1); // 밝기 배율 (1 = 원래, <1 그림자, >1 빛)
@@ -208,6 +240,8 @@ export class WarpField {
         upX: ey / len, // 얼굴의 '위' 방향 (가로 방향을 90° 돌린 것)
         upY: -ex / len,
         mh: len / 2, // 입 폭의 절반
+        cornerL: { ...f.mouthLeft }, // 입꼬리 (화면 왼쪽 / 오른쪽)
+        cornerR: { ...f.mouthRight },
       };
     });
 
@@ -220,6 +254,9 @@ export class WarpField {
     this.faceIn = new Float32Array(n); // 얼굴 안쪽 정도 (1 = 얼굴 안, 0 = 배경)
     this.outX = new Float32Array(n); // 얼굴 윤곽에서 바깥쪽 방향 (배경 정점용)
     this.outY = new Float32Array(n);
+    this.radX = new Float32Array(n); // 얼굴 가운데에서 바깥쪽 방향 (머리카락을 '밀어내는' 방향, 얼굴 근처만)
+    this.radY = new Float32Array(n);
+    this.hairIn = new Float32Array(n); // 얼굴 위에 얹힌 정도 (1 = 얼굴 윤곽 안 → 머리카락이 피부와 똑같이 움직임)
     this.visible = new Uint8Array(n); // 얼굴 층에서 보이는 정점 (접힘 검사 대상)
     this.silhouettes = faces.map((f) => silhouetteOf(f));
     this.computeFaceRegion();
@@ -266,13 +303,31 @@ export class WarpField {
 
   /** 얼굴 윤곽 안/밖과 바깥쪽 방향 계산 (얼굴 층·배경 층 나누기용) */
   computeFaceRegion() {
-    const { rest, faceIn, outX, outY, visible } = this;
+    const { rest, faceIn, outX, outY, radX, radY, hairIn, visible } = this;
     const band = 2 * Math.max(this.cellW, this.cellH); // 윤곽 바깥으로 이만큼에서 0이 된다
     const best = new Float32Array(this.count).fill(Infinity);
+    const bestRad = new Float32Array(this.count).fill(Infinity);
     this.silhouettes.forEach((hull, k) => {
       const fw = this.faceInfo[k].fw;
+      // 얼굴 가운데 (윤곽 점들의 평균)
+      const fcx = hull.reduce((a, p) => a + p.x, 0) / hull.length;
+      const fcy = hull.reduce((a, p) => a + p.y, 0) / hull.length;
       this.forEachNear(hull, fw * 0.6, (i) => {
         const { inside, dist, nx, ny } = hullDistance(hull, rest[i * 2], rest[i * 2 + 1]);
+        // 머리카락을 미는 방향: 가장 가까운 얼굴의 가운데 → 이 정점 (얼굴 밖으로 갈수록 덜 밀리게 fw·0.6 에서 0)
+        const d = inside ? 0 : dist;
+        // 얼굴 위에 얹힌 머리카락: 윤곽 안 1 → 바깥 얼굴 폭의 8% 에서 0 (윤곽을 가로지르는 머리카락이 꺾이지 않게 부드럽게)
+        const hin = 1 - smooth01(d / (fw * 0.08));
+        if (hin > hairIn[i]) hairIn[i] = hin;
+        if (d < bestRad[i]) {
+          bestRad[i] = d;
+          const ox = rest[i * 2] - fcx;
+          const oy = rest[i * 2 + 1] - fcy;
+          const len = Math.hypot(ox, oy) || 1;
+          const fade = 1 - smooth01(d / (fw * 0.6));
+          radX[i] = (ox / len) * fade;
+          radY[i] = (oy / len) * fade;
+        }
         const fin = inside ? 1 : 1 - smooth01(dist / band);
         if (fin > faceIn[i]) faceIn[i] = fin;
         if (dist <= 3 * band) visible[i] = 1;
@@ -344,8 +399,8 @@ export class WarpField {
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
           const i = r * cols + c;
-          positions[i * 2] = positionsBg[i * 2] = rest[i * 2];
-          positions[i * 2 + 1] = positionsBg[i * 2 + 1] = rest[i * 2 + 1];
+          positions[i * 2] = positionsBg[i * 2] = this.positionsHair[i * 2] = rest[i * 2];
+          positions[i * 2 + 1] = positionsBg[i * 2 + 1] = this.positionsHair[i * 2 + 1] = rest[i * 2 + 1];
           dispX[i] = 0;
           dispY[i] = 0;
         }
@@ -364,8 +419,10 @@ export class WarpField {
     const squeeze = this.faceInfo.map(() => ({ left: 0, right: 0 })); // 얼굴마다 양쪽 볼의 찌부 정도(0~1)
     let skinSum = 0; // 움직이는 얼굴들의 폭 합계 (음영 계산의 길이 기준)
     let skinCount = 0;
+    const pulls = this.faceInfo.map(() => ({ left: null, right: null })); // 입 연동용 '늦은' 늘리기 이동량
     for (const h of handles) {
-      if (Math.hypot(h.dx, h.dy) < 0.01) continue; // 거의 안 움직였으면 건너뜀
+      // 볼도, 입이 느끼는 이동량도 거의 0이면 건너뜀
+      if (Math.hypot(h.dx, h.dy) < 0.01 && Math.hypot(h.mdx, h.mdy) < 0.01) continue;
       const info = this.faceInfo[h.face];
       // 입 쪽 방향 u (누르는 곳 → 입 가운데): 파이는 '띠'의 모양을 정한다
       let ux = h.gx - h.px;
@@ -384,28 +441,38 @@ export class WarpField {
         skinSum += info.fw;
         skinCount++;
       }
-      const s = Math.max(0, h.dx * nx + h.dy * ny); // 가운데 쪽으로 미는 성분
-      let restX = h.dx - s * nx; // 나머지 = 늘리기 (바깥·위·아래)
-      let restY = h.dy - s * ny;
-      const restLen = Math.hypot(restX, restY);
-      if (restLen > 1e-6) {
-        // 늘리기는 끝으로 갈수록 살짝 덜 늘어나게 (피부가 너무 많이 늘어나 보이지 않게)
-        const Ls = STRETCH.soften * h.limit;
-        const k = (Ls * Math.tanh(restLen / Ls)) / restLen;
-        restX *= k;
-        restY *= k;
-      }
+      // 볼 이동량(d)과 입이 느끼는 이동량(m, 한 박자 늦음)을 각각 찌부/늘리기로 나눈다
+      const A = splitMove(h.dx, h.dy, nx, ny, h.limit);
+      const M = splitMove(h.mdx, h.mdy, nx, ny, h.limit);
 
-      if (Math.hypot(restX, restY) > 0.01) rects.push(this.addStretch(h.cx, h.cy, h.r, restX, restY, info));
-      if (s > 0.01 && info) {
-        const amount = Math.min(1, s / h.limit); // 0~1
-        rects.push(this.addPush(h, info, ux, uy, nx, ny, s));
-        rects.push(this.addPuff(h, info, ux, uy, s));
-        squeeze[h.face][h.side] += amount;
+      // 늘리기를 다시 '위로 가는 성분'과 나머지(바깥·아래)로 나눈다
+      const upX = info ? info.upX : 0;
+      const upY = info ? info.upY : -1;
+      const Au = splitLift(A.x, A.y, upX, upY, h.limit);
+      const Mu = splitLift(M.x, M.y, upX, upY, h.limit);
+      if (Math.hypot(Au.x, Au.y) > 0.01 || Math.hypot(Mu.x, Mu.y) > 0.01) {
+        rects.push(this.addStretch(h.cx, h.cy, h.r, Au.x, Au.y, Mu.x, Mu.y, info, STRETCH));
       }
+      if (Au.lift > 0.01 || Mu.lift > 0.01) {
+        rects.push(this.addStretch(h.cx, h.cy, h.r, upX * Au.lift, upY * Au.lift, upX * Mu.lift, upY * Mu.lift, info, LIFT));
+        // 볼 뭉침은 '제한 전' 위로 간 양(rise)으로: 볼은 눈에 막혀 더 못 올라가도, 더 밀면 볼이 더 동그랗게 뭉친다
+        if (Au.rise > 0.01 && info) rects.push(this.addApple(h, info, Au.rise));
+      }
+      if ((A.s > 0.01 || M.s > 0.01) && info) {
+        rects.push(this.addPush(h, info, ux, uy, nx, ny, A.s, M.s));
+        if (A.s > 0.01) rects.push(this.addPuff(h, info, ux, uy, A.s));
+        squeeze[h.face][h.side] += Math.min(1, M.s / h.limit); // 입 모임도 한 박자 늦게
+      }
+      // 입 연동: x, y = 실제로 움직인 늦은 이동량, rise = 위로 민 양(제한 전) → 웃는 입꼬리용
+      if (info) pulls[h.face][h.side] = { x: Mu.x + upX * Mu.lift, y: Mu.y + upY * Mu.lift, rise: Mu.rise, limit: h.limit };
     }
-    squeeze.forEach((sq, k) => {
-      if (sq.left + sq.right > 0.001) rects.push(this.addPucker(this.faceInfo[k], sq.left, sq.right));
+    this.faceInfo.forEach((info, k) => {
+      const sq = squeeze[k];
+      if (sq.left + sq.right > 0.001) rects.push(this.addPucker(info, sq.left, sq.right));
+      const pl = pulls[k];
+      if ((pl.left && Math.hypot(pl.left.x, pl.left.y) > 0.01) || (pl.right && Math.hypot(pl.right.x, pl.right.y) > 0.01)) {
+        rects.push(addMouthLink(this, info, pl)); // 볼 → 입 연동 (입꼬리 따라가기, 입술 얇아짐)
+      }
     });
 
     // ③ 적용 + 접힘 검사
@@ -452,20 +519,24 @@ export class WarpField {
     this.lastRects = rects;
   }
 
-  /** 늘리기: 중심 (cx, cy) 반경 r 의 둥근 변형, 이동량 (vx, vy) */
-  addStretch(cx, cy, r, vx, vy, info) {
+  /**
+   * 늘리기: 중심 (cx, cy) 의 물방울 모양 변형, 이동량 (vx, vy) — 입 주변은 늦은 이동량 (mx, my) 를 섞음
+   * @param {{across:number, up:number, down:number}} range 얼굴 기준 가로·위·아래 범위 (r 대비)
+   */
+  addStretch(cx, cy, r, vx, vy, mx, my, info, range) {
     const { cols, rest, dispX, dispY, height } = this;
-    const p = Math.hypot(vx, vy);
-    const ax = vx / p;
-    const ay = vy / p;
     // 얼굴 기준 가로(입 방향)·세로(위 방향). 직접 지정한 얼굴 정보가 없으면 화면 기준
     const ex = info ? info.ex : 1;
     const ey = info ? info.ey : 0;
     const upX = info ? info.upX : 0;
     const upY = info ? info.upY : -1;
-    const rx = STRETCH.across * r; // 가로 범위
-    const rUp = STRETCH.up * r; // 위(눈) 쪽 범위
-    const rDown = STRETCH.down * r; // 아래(턱) 쪽 범위 — 넓어서 턱선이 같이 끌려온다
+    // 가로 범위: 입·코 쪽(across)과 얼굴 바깥쪽(out)을 따로
+    const rIn = range.across * r;
+    const rOut = range.out * r;
+    const outSign = info ? Math.sign((cx - info.mx) * ex + (cy - info.my) * ey) : 0; // 얼굴 바깥 = 가로축의 이 부호 쪽
+    const rx = Math.max(rIn, rOut);
+    const rUp = range.up * r; // 위(눈) 쪽 범위
+    const rDown = range.down * r; // 아래(턱) 쪽 범위 (바깥으로 늘릴 땐 넓어서 턱선이 같이 끌려온다)
     const rMean = (rx + rUp + rDown) / 3;
     const rect = this.rectAround(cx, cy, Math.max(rx, rUp, rDown));
     const [c0, c1, r0, r1] = rect;
@@ -475,7 +546,8 @@ export class WarpField {
         const i = row * cols + c;
         const ox = rest[i * 2] - cx;
         const oy = rest[i * 2 + 1] - cy;
-        const fx = (ox * ex + oy * ey) / rx; // 얼굴 기준 가로
+        const fxRaw = ox * ex + oy * ey;
+        const fx = fxRaw / (fxRaw * outSign > 0 ? rOut : rIn); // 얼굴 기준 가로
         const fyRaw = ox * upX + oy * upY; // 얼굴 기준 세로 (위 +)
         const fy = fyRaw / (fyRaw > 0 ? rUp : rDown);
         const s2 = fx * fx + fy * fy;
@@ -483,7 +555,25 @@ export class WarpField {
         // (1−s²)⁴: 가운데가 둥글게 솟고 바깥으로 길고 완만하게 퍼진다 → 잡은 곳이 가장 많이 나오고
         // 뿌리는 넓게 따라오는 '물방울(텐트)' 모양. (1−s²)² 는 가운데가 평평해서 볼이 '판째로' 밀려 혹처럼 보였다
         const t = 1 - s2;
-        const w = t * t * t * t;
+        const w4 = t * t * t * t;
+        // 입 주변(μ)은 '한 박자 늦은' 이동량을 섞는다 → 볼이 먼저 가고 입이 뒤따른다
+        const mu = info ? mouthWeight(info, rest[i * 2], rest[i * 2 + 1]) : 0;
+        const vX = vx + (mx - vx) * mu;
+        const vY = vy + (my - vy) * mu;
+        const p = Math.hypot(vX, vY);
+        if (p < 1e-6) continue;
+        const ax = vX / p;
+        const ay = vY / p;
+        // round: 당기는 방향의 '옆'(가로로 늘리면 위아래 = 얼굴 윤곽을 따라가는 쪽)만 꼭대기를 둥글게 채운다
+        //   → 튀어나온 윤곽이 뾰족한 혹 대신 둥근 곡선. 당기는 방향 앞뒤(입꼬리 쪽)는 그대로라 입이 더 늘어나지 않는다
+        //   perp = 얼굴 기준 좌표에서 당기는 방향에 수직인 성분, g = perp²/s² (0: 앞뒤, 1: 옆)
+        let w = w4;
+        if (range.round && s2 > 1e-9) {
+          const aE = ax * ex + ay * ey;
+          const aU = ax * upX + ay * upY;
+          const perp = -fx * aU + fy * aE;
+          w = w4 * (1 + range.round * (1 - w4) * ((perp * perp) / s2));
+        }
         const along = p * w;
         // 늘어나는 쪽은 살짝 얇아지고 앞쪽은 살짝 두꺼워진다 (피부의 부피 보존)
         const al = (ox * ax + oy * ay) / rMean; // 당기는 방향 성분
@@ -501,7 +591,7 @@ export class WarpField {
    * ① 파임: 누르는 곳에서 입 쪽으로 이어진 띠가 손가락 방향(n)으로 들어간다.
    *    띠의 모양은 입 쪽 방향(u)을 따르고, 움직이는 방향은 손가락이 민 방향(n)
    */
-  addPush(h, info, ux, uy, nx, ny, s) {
+  addPush(h, info, ux, uy, nx, ny, s, sMouth) {
     const { cols, rest, dispX, dispY, height } = this;
     const fw = info.fw;
     const dentR2 = (SQUEEZE.dentRadius * fw) ** 2;
@@ -516,6 +606,7 @@ export class WarpField {
     const sidePlus = plusIsUp ? sideUp : sideDown;
     const sideMinus = plusIsUp ? sideDown : sideUp;
     const p = Math.min(s * SQUEEZE.push, SQUEEZE.maxPush * ahead);
+    const pMouth = Math.min(sMouth * SQUEEZE.push, SQUEEZE.maxPush * ahead); // 입 주변은 한 박자 늦게
     const rect = this.rectAround(cx, cy, Math.max(ahead, behind, sideDown, sideUp));
     const [c0, c1, r0, r1] = rect;
     for (let row = r0; row <= r1; row++) {
@@ -531,7 +622,8 @@ export class WarpField {
         if (s2 >= 1) continue;
         // (1−s²)³: 가장자리에서 시작할 때 곡률까지 0이라, 얼굴 윤곽이 '꺾이지 않고' 부드럽게 들어간다
         const t = 1 - s2;
-        const w = p * t * t * t;
+        const mu = mouthWeight(info, rest[i * 2], rest[i * 2 + 1]);
+        const w = (p + (pMouth - p) * mu) * t * t * t;
         dispX[i] += nx * w;
         dispY[i] += ny * w;
         // 손가락 자국: 누르는 곳이 오목하게 (높이를 낮춤 → 위쪽 벽은 그늘, 아래쪽은 빛)
@@ -567,6 +659,44 @@ export class WarpField {
         dispX[i] += ox * w;
         dispY[i] += oy * w;
         height[i] += SQUEEZE.dome * s * t * t * t; // 부푼 볼은 둥근 언덕 (위는 빛, 아래는 그늘)
+      }
+    }
+    return rect;
+  }
+
+  /** 위로 밀어 올린 볼: 눈 밑에서 살이 동그랗게 뭉친다 (볼 부풂과 같은 방식, 더 작고 약하게) */
+  addApple(h, info, lift) {
+    const { cols, rest, dispX, dispY, height } = this;
+    const fw = info.fw;
+    const cx = h.cx + info.upX * LIFT.appleUp * fw;
+    const cy = h.cy + info.upY * LIFT.appleUp * fw;
+    const R = LIFT.appleRadius * fw;
+    const A = lift * LIFT.apple * 4.2; // ρ ≈ 0.38 에서 최대 lift × apple
+    const outSign = Math.sign((h.cx - info.mx) * info.ex + (h.cy - info.my) * info.ey);
+    const rect = this.rectAround(cx, cy, R);
+    const [c0, c1, r0, r1] = rect;
+    const inv = 1 / R;
+    for (let row = r0; row <= r1; row++) {
+      for (let c = c0; c <= c1; c++) {
+        const i = row * cols + c;
+        const ox = (rest[i * 2] - cx) * inv;
+        const oy = (rest[i * 2 + 1] - cy) * inv;
+        const s2 = ox * ox + oy * oy;
+        if (s2 >= 1) continue;
+        const t = 1 - s2;
+        const t3 = t * t * t;
+        // 얼굴 바깥쪽으로는 거의 안 민다 (윤곽이 머리카락 밑에서 각지게 튀어나오지 않게)
+        let px = ox;
+        let py = oy;
+        const fxo = (ox * info.ex + oy * info.ey) * outSign;
+        if (fxo > 0) {
+          const k = (LIFT.appleOut - 1) * fxo;
+          px += k * info.ex * outSign;
+          py += k * info.ey * outSign;
+        }
+        dispX[i] += px * A * t3;
+        dispY[i] += py * A * t3;
+        height[i] += LIFT.dome * lift * t3;
       }
     }
     return rect;
@@ -700,9 +830,11 @@ export class WarpField {
    * 이동량 × lambda 를 실제 위치에 적용
    *  · 얼굴 층: 눈·코 고정, 테두리 처리까지 한 이동량 그대로
    *  · 배경 층: 얼굴 안은 같게, 얼굴 밖은 '얼굴 쪽으로 끌려 들어오는' 성분만
+   *  · 머리카락 층: 볼이 '바깥으로 미는' 성분만 (볼 위에 얹힌 머리카락이 밀려나듯이)
    */
   apply(rects, lambda) {
-    const { cols, rest, positions, positionsBg, dispX, dispY, mobility, approachMob, awayX, awayY } = this;
+    const { cols, rest, positions, positionsBg, positionsHair, dispX, dispY, mobility, approachMob, awayX, awayY } = this;
+    const { radX, radY, hairIn } = this;
     const { faceIn, outX, outY, photoW, photoH } = this;
     const invF = 1 / this.edgeFeather;
     for (const [c0, c1, r0, r1] of rects) {
@@ -737,6 +869,21 @@ export class WarpField {
           else if (dy < 0) dy *= smooth01((photoH - y) * invF);
           positions[i * 2] = x + dx;
           positions[i * 2 + 1] = y + dy;
+
+          // 머리카락 층: 얼굴 위에 얹힌 머리카락(hairIn)은 피부와 똑같이 움직이고,
+          // 그 밖은 피부와 같은 방향으로, 양은 '얼굴 안팎(rad)을 향한 정도'(|cos|)만큼만 따라간다.
+          //   · 바깥으로 늘림: 볼 위의 머리카락이 둥글게 밀려나서 볼 윤곽과 함께 휘어진다
+          //     (완전히 고정하면 볼이 머리카락 '밑'에서 튀어나와 윤곽에 각진 모서리가 생겼다)
+          //   · 안으로 찌부: 눌린 볼을 따라 머리카락도 들어온다
+          //     (고정하면 머리카락 가장자리의 살색 섞인 테두리가 어두운 머리카락 위에 남아 밝은 선이 보였다)
+          //   · 위아래로 미끄러짐(rad 에 수직): 따라가지 않는다 → 머리카락이 공간째 휘어 보이지 않게
+          //   방향을 rad 가 아니라 피부 방향으로 하는 이유: 턱 아래처럼 둘이 다른 곳에서 피부와 머리카락 사이가 벌어지지 않게
+          //   (rad 길이는 얼굴에서 멀어질수록 0으로 줄어서, 얼굴에서 먼 머리카락은 그대로 있다)
+          const len = Math.hypot(dx, dy);
+          const radial = len > 1e-6 ? Math.abs(dx * radX[i] + dy * radY[i]) / len : 0;
+          const follow = Math.max(hairIn[i], radial);
+          positionsHair[i * 2] = x + dx * follow;
+          positionsHair[i * 2 + 1] = y + dy * follow;
 
           // 배경 층
           const fin = faceIn[i];
@@ -892,6 +1039,34 @@ function boxBlur(data, w, h, r) {
   };
   pass(h, w, (y, x) => y * w + x); // 가로
   pass(w, h, (x, y) => y * w + x); // 세로
+}
+
+/**
+ * 볼 이동량 (dx, dy) 를 찌부 성분 s(얼굴 가운데 쪽 n 방향, 0 이상)와 늘리기 성분 (x, y)로 나눈다.
+ * 늘리기는 끝으로 갈수록 살짝 덜 늘어나게 완화한다 (STRETCH.soften).
+ */
+function splitMove(dx, dy, nx, ny, limit) {
+  const s = Math.max(0, dx * nx + dy * ny);
+  let x = dx - s * nx;
+  let y = dy - s * ny;
+  const len = Math.hypot(x, y);
+  if (len > 1e-6) {
+    const Ls = STRETCH.soften * limit;
+    const k = (Ls * Math.tanh(len / Ls)) / len;
+    x *= k * STRETCH.gain;
+    y *= k * STRETCH.gain;
+  }
+  return { s, x, y };
+}
+
+/**
+ * 늘리기 (x, y) 를 '위로 가는 성분' lift(0 이상, 부드럽게 제한)와 나머지 (x, y)로 나눈다.
+ * rise 는 제한하기 전 위로 간 양 (볼 뭉침·웃는 입꼬리에 쓴다)
+ */
+function splitLift(x, y, upX, upY, limit) {
+  const u = Math.max(0, x * upX + y * upY);
+  const Lu = LIFT.limit * limit;
+  return { lift: Lu * Math.tanh(u / Lu), rise: u, x: x - u * upX, y: y - u * upY };
 }
 
 /** 0~1 로 자른 뒤 부드러운 S자 곡선 (smoothstep) */

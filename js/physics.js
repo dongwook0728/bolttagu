@@ -18,6 +18,10 @@
 //   · ζ(감쇠비): 1이면 출렁임 없이 멈춤, 작을수록 많이 출렁임. 0.55 = 한 번 살짝 출렁
 //   · β: 많이 늘어난 상태일수록 더 세게 당겨지는 비선형 탄성 (진짜 피부처럼)
 //
+// ■ 입의 지연 (mouth-link.js 의 MouthLag)
+//   핸들마다 '입이 느끼는 볼 이동량'을 따로 두고, 볼보다 느슨한 스프링으로 따라가게 한다.
+//   잡고 있을 때도, 놓았을 때도 항상 계산한다 → 입은 늘 볼보다 한 박자 늦게, 살짝 더 출렁인다.
+//
 // ■ 고정 시간 간격
 //   화면 주사율(60/90/120Hz)이나 순간 끊김과 상관없이 같은 느낌이 나도록,
 //   항상 1/120초 단위로 잘라서 계산한다.
@@ -31,6 +35,8 @@ export const SKIN = {
   limitRatio: 0.55, // 최대 이동량 L = 변형 반경 × 이 값 (접힘 없는 한계 0.65보다 작게)
   followRate: 45, // 잡고 있을 때 손가락을 따라붙는 빠르기 (클수록 즉각적)
 };
+
+import { MouthLag } from './mouth-link.js';
 
 const STEP = 1 / 120; // 물리 계산 간격 (초)
 const MAX_FRAME = 1 / 20; // 한 프레임이 이보다 길면(앱 전환 등) 잘라서 폭주를 막는다
@@ -62,6 +68,7 @@ export class CheekHandle {
     this.grabbed = false;
     this.grabStart = null; // 잡은 순간 손가락 위치
     this.rawBase = { x: 0, y: 0 }; // 잡은 순간 이미 밀려나 있던 양(움직이는 볼을 다시 잡을 때 튀지 않게)
+    this.mouth = new MouthLag(); // 입이 느끼는 볼 이동량 (볼보다 살짝 늦게 따라감, mouth-link.js)
   }
 
   get limit() {
@@ -133,6 +140,11 @@ export class CheekHandle {
 
   /** 1/120초만큼 시간 진행 */
   step(dt) {
+    this.stepCheek(dt);
+    this.mouth.step(this.d, this.limit, dt); // 입은 볼을 한 박자 늦게 따라간다
+  }
+
+  stepCheek(dt) {
     if (this.grabbed) {
       // 목표(손가락)를 향해 지수적으로 빠르게 따라붙기 — 떨림 없이 부드럽고, 놓을 때 쓸 속도도 얻는다
       const a = 1 - Math.exp(-SKIN.followRate * dt);
@@ -171,7 +183,14 @@ export class CheekHandle {
   }
 
   get resting() {
-    return !this.grabbed && this.d.x === 0 && this.d.y === 0 && this.v.x === 0 && this.v.y === 0;
+    return (
+      !this.grabbed &&
+      this.d.x === 0 &&
+      this.d.y === 0 &&
+      this.v.x === 0 &&
+      this.v.y === 0 &&
+      this.mouth.settledAt(this.d)
+    );
   }
 
   /** warp-field 가 쓰는 형태 */
@@ -185,6 +204,8 @@ export class CheekHandle {
       gy: this.gather.y,
       dx: this.d.x,
       dy: this.d.y,
+      mdx: this.mouth.m.x, // 입이 느끼는 이동량 (볼보다 늦음)
+      mdy: this.mouth.m.y,
       r: this.radius,
       limit: this.limit,
       face: this.faceIndex, // 몇 번째 얼굴의 볼인지 (입 모양 계산용)
@@ -299,6 +320,7 @@ export class SkinPhysics {
       h.grabbed = false;
       h.d = { x: 0, y: 0 };
       h.v = { x: 0, y: 0 };
+      h.mouth.reset();
     }
   }
 }
