@@ -93,7 +93,7 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   white-space: nowrap;
 }
 .logo-peach { display: inline-block; margin-left: 2px; animation: boing 2.4s ease-in-out infinite; }
-/* "사진은 폰 밖으로 나가지 않아요" — 민트색 알약 */
+/* "사진은 폰 밖으로 나가지 않아요" — 민트색 알약 (기기 점검 페이지 check.html 에서만 씀. 앱 첫 화면에선 뺐다) */
 .privacy {
   margin: 0;
   padding: 5px 11px;
