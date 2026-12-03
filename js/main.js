@@ -21,6 +21,7 @@ import { SkinPhysics, setSoftness, SOFTNESS_DEFAULT } from './physics.js';
 import { PointerInput } from './input.js';
 import { segmentHair } from './hair-segmenter.js';
 import { savePhoto } from './capture.js';
+import { registerOffline } from './offline.js';
 import * as ui from './ui.js';
 
 const { els } = ui;
@@ -49,7 +50,10 @@ let field = null; // 현재 사진의 변형장(그물)
 if (renderer) renderer.onRestored = () => requestFrame();
 
 // 앱이 열리자마자 얼굴 인식 AI를 미리 준비해 둔다(사진 고르는 동안 로딩이 끝나도록).
-prepareFaceDetector().catch((err) => console.warn('[얼굴 인식] 미리 준비 실패', err));
+// 준비가 끝나면 오프라인 저장(서비스 워커)을 켠다 — AI 파일을 이미 받은 뒤라 같은 파일을 두 번 받지 않는다.
+prepareFaceDetector()
+  .catch((err) => console.warn('[얼굴 인식] 미리 준비 실패', err))
+  .finally(registerOffline);
 
 // ---------------- 사진 고르기 ----------------
 
