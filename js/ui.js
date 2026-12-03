@@ -12,8 +12,10 @@ export const els = {
   photoCanvas: $('photoCanvas'),
   overlayCanvas: $('overlayCanvas'),
   fileInput: $('fileInput'),
+  cameraInput: $('cameraInput'),
   emptyPick: $('emptyPick'),
   pickBtn: $('pickBtn'),
+  cameraBtn: $('cameraBtn'),
   againBtn: $('againBtn'),
   manualBtn: $('manualBtn'),
   dotsBtn: $('dotsBtn'),
@@ -119,8 +121,23 @@ export function onPress(el, fn) {
   });
 }
 
-/** 사진 선택 창 열기 */
+/** 사진 선택 창(갤러리) 열기 */
 export function openFilePicker() {
   els.fileInput.value = ''; // 같은 사진을 다시 골라도 change 이벤트가 오도록 비워둔다
   els.fileInput.click();
+}
+
+/** 카메라 열기 (PC 등 카메라 앱이 없는 곳에서는 브라우저가 파일 선택 창을 대신 연다) */
+export function openCamera() {
+  els.cameraInput.value = '';
+  els.cameraInput.click();
+}
+
+/**
+ * 주로 손가락으로 쓰는 기기(폰·태블릿)인지 — 카메라 버튼은 이때만 보여준다.
+ * '터치 가능'으로 판단하면 터치스크린 노트북도 포함되는데, PC 브라우저는 capture 를 무시하고
+ * 파일 창만 열므로 '주 입력 장치가 손가락(pointer: coarse)'인지로 판단한다.
+ */
+export function isTouchDevice() {
+  return matchMedia('(pointer: coarse)').matches;
 }

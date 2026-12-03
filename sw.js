@@ -12,14 +12,21 @@
 //     → MediaPipe 나 모델 파일을 바꿀 때는 아래 AI_CACHE 의 번호(v1)를 올려야 새 파일을 받는다.
 //   · 글꼴(Google Fonts): 쓴 글자 묶음만 저장해 두고 다음부터 저장본을 쓴다.
 //
-// ■ 사진은 여기를 거치지 않는다
-//   사진은 인터넷 주소가 아니라 폰 안의 파일(blob)로만 다루기 때문에 서비스 워커가 볼 수도, 저장할 수도 없다.
+// ■ 공유로 받은 사진 (안드로이드: 갤러리 → 공유 → 볼따구)
+//   폰이 사진을 share-target 주소로 보내면, 여기서 폰 안에서 가로채 잠깐 보관하고 첫 화면(?shared=1)을 연다.
+//   첫 화면(js/share-target.js)이 사진을 꺼내 가면서 바로 지운다. 인터넷으로는 나가지 않는다.
+//
+// ■ 그 밖의 사진은 여기를 거치지 않는다
+//   갤러리·카메라로 고른 사진은 인터넷 주소가 아니라 폰 안의 파일(blob)로만 다루기 때문에
+//   서비스 워커가 볼 수도, 저장할 수도 없다.
 // =============================================================
 
 const APP_CACHE = 'bolttagu-app-v1';
 const AI_CACHE = 'bolttagu-ai-v1';
 const FONT_CACHE = 'bolttagu-font-v1';
-const KEEP = [APP_CACHE, AI_CACHE, FONT_CACHE];
+const SHARE_CACHE = 'bolttagu-share'; // 공유로 받은 사진을 잠깐 두는 곳 (js/share-target.js 와 같은 이름)
+const SHARE_KEY = 'shared-photo';
+const KEEP = [APP_CACHE, AI_CACHE, FONT_CACHE, SHARE_CACHE];
 
 // 처음 설치할 때 미리 받아 둘 파일 (이 파일 위치 기준 경로)
 const APP_FILES = [
@@ -42,6 +49,7 @@ const APP_FILES = [
   'js/warp-renderer.js',
   'js/capture.js',
   'js/offline.js',
+  'js/share-target.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-192.png',
@@ -89,8 +97,14 @@ self.addEventListener('activate', (event) => {
 // ---------- 파일 요청 가로채기 ----------
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return; // 받기 요청만 다룬다
   const url = new URL(req.url);
+
+  // 갤러리에서 '공유 → 볼따구' (manifest 의 share_target)
+  if (req.method === 'POST' && url.origin + url.pathname === new URL('share-target', self.registration.scope).href) {
+    event.respondWith(receiveShare(req));
+    return;
+  }
+  if (req.method !== 'GET') return; // 그 밖에는 받기 요청만 다룬다
 
   // 글꼴
   if (url.origin === 'https://fonts.googleapis.com') {
@@ -113,6 +127,26 @@ self.addEventListener('fetch', (event) => {
   }
   event.respondWith(networkFirst(event));
 });
+
+/** 공유로 받은 사진을 잠깐 보관하고 첫 화면으로 보낸다 */
+async function receiveShare(req) {
+  try {
+    const form = await req.formData();
+    const files = form.getAll('photo').filter((f) => f && typeof f !== 'string');
+    const file = files.find((f) => (f.type || '').startsWith('image/')) || files[0]; // 여러 장이면 첫 사진만
+    const cache = await caches.open(SHARE_CACHE);
+    if (file) {
+      const headers = { 'Content-Type': file.type || 'image/jpeg', 'X-File-Name': encodeURIComponent(file.name || 'shared.jpg') };
+      await cache.put(SHARE_KEY, new Response(file, { headers }));
+    } else {
+      await cache.delete(SHARE_KEY); // 예전 사진이 대신 열리지 않게
+    }
+  } catch (err) {
+    console.warn('[공유] 사진 받기 실패', err);
+  }
+  // 303 = '이 주소로 다시 열어라'. 첫 화면이 ?shared 를 보고 보관된 사진을 꺼낸다
+  return Response.redirect(new URL('./?shared=1', self.registration.scope).href, 303);
+}
 
 /** 인터넷 먼저 → 실패하거나 늦으면 저장본 */
 async function networkFirst(event) {

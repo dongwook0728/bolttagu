@@ -352,6 +352,9 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
 .btn.mint { --bg: var(--mint); --shade: var(--mint-shade); }
 .btn.lavender { --bg: var(--lavender); --shade: var(--lavender-shade); }
 .btn.primary { --bg: var(--pink-deep); --shade: #e86d93; color: #fff; font-size: 19px; }
+/* 첫 화면: [🖼️ 사진 고르기] 를 더 넓게, 옆에 [📷 카메라] */
+#pickBtn { flex: 1.6; }
+#cameraBtn { font-size: 18px; }
 
 /* 좁은 폰: 글자를 조금 작게, 그래도 안 들어가면 아이콘을 숨긴다 */
 @media (max-width: 380px) {

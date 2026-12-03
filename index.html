@@ -75,7 +75,9 @@
 
     <!-- 한 손 엄지로 닿는 하단 버튼 영역 -->
     <nav class="dock">
-      <button type="button" class="btn primary" data-show="pick" id="pickBtn">📷 사진 고르기</button>
+      <button type="button" class="btn primary" data-show="pick" id="pickBtn"><span class="ico" aria-hidden="true">🖼️</span>사진 고르기</button>
+      <!-- 카메라로 바로 찍기. 카메라가 없는 PC 에서는 숨긴다 (main.js) -->
+      <button type="button" class="btn mint" data-show="pick" id="cameraBtn"><span class="ico" aria-hidden="true">📷</span>카메라</button>
 
       <button type="button" class="btn lavender" data-show="play" id="againBtn"><span class="ico" aria-hidden="true">🖼️</span>다른 사진</button>
       <button type="button" class="btn mint" data-show="play" id="manualBtn"><span class="ico" aria-hidden="true">👆</span>직접 지정</button>
@@ -89,8 +91,10 @@
     </nav>
 
     <!-- 실제 파일 선택 창. 화면에는 숨기고 위 버튼으로 연다.
-         capture 속성을 넣지 않아야 폰에서 '카메라 / 갤러리' 중 고를 수 있다 -->
+         · fileInput: capture 속성이 없어서 갤러리(사진 고르기 창)가 열린다
+         · cameraInput: capture="user" → 카메라 앱이 셀카(앞) 카메라로 바로 열린다. 찍은 뒤 카메라 앱에서 앞뒤를 바꿀 수도 있다 -->
     <input type="file" id="fileInput" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true" />
+    <input type="file" id="cameraInput" accept="image/*" capture="user" class="visually-hidden" tabindex="-1" aria-hidden="true" />
   </div>
 
   <script type="module" src="js/main.js"></script>

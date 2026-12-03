@@ -1,7 +1,7 @@
 // =============================================================
 // main.js — 앱의 시작점이자 '흐름' 담당
 // -------------------------------------------------------------
-// 사진 고르기 → 사진 열기 → 얼굴 찾기 → (못 찾으면) 직접 지정 → 볼 만지며 놀기
+// 사진 고르기(갤러리·카메라·공유로 받기) → 사진 열기 → 얼굴 찾기 → (못 찾으면) 직접 지정 → 볼 만지며 놀기
 // 각 단계의 실제 일은 다른 파일이 하고, 여기서는 순서·화면 전환·매 프레임 갱신만 관리한다.
 //
 // 볼을 움직이는 입력: 손가락으로 잡기·당기기(input) · 톡 치기(input → physics.poke)
@@ -22,6 +22,7 @@ import { PointerInput } from './input.js';
 import { segmentHair } from './hair-segmenter.js';
 import { savePhoto } from './capture.js';
 import { registerOffline } from './offline.js';
+import { takeSharedPhoto } from './share-target.js';
 import * as ui from './ui.js';
 
 const { els } = ui;
@@ -61,9 +62,21 @@ els.pickBtn.addEventListener('click', ui.openFilePicker);
 els.emptyPick.addEventListener('click', ui.openFilePicker);
 els.againBtn.addEventListener('click', ui.openFilePicker);
 
-els.fileInput.addEventListener('change', () => {
-  const file = els.fileInput.files && els.fileInput.files[0];
+// 카메라로 바로 찍기 — PC(마우스)에서는 카메라 앱이 없어 파일 창만 열리므로 버튼을 숨긴다
+els.cameraBtn.classList.toggle('off', !ui.isTouchDevice());
+els.cameraBtn.addEventListener('click', ui.openCamera);
+
+for (const input of [els.fileInput, els.cameraInput]) {
+  input.addEventListener('change', () => {
+    const file = input.files && input.files[0];
+    if (file) handleFile(file);
+  });
+}
+
+// 갤러리에서 '공유 → 볼따구'로 열렸으면 그 사진으로 바로 시작 (안드로이드, share-target.js 참고)
+takeSharedPhoto().then((file) => {
   if (file) handleFile(file);
+  else if (file === null) ui.toast('공유한 사진을 받지 못했어요. 사진 고르기로 열어 주세요', 3200);
 });
 
 async function handleFile(file) {
