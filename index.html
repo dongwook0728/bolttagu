@@ -66,12 +66,21 @@
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </main>
 
-    <!-- 말랑함 조절 (놀기 화면에서만). 가운데 = 실제 피부 -->
-    <label class="softbar" for="softRange">
-      <span>단단</span>
-      <input type="range" id="softRange" min="0" max="100" step="1" value="50" aria-label="말랑함" />
-      <span>말랑</span>
-    </label>
+    <!-- 볼 느낌 조절 (놀기 화면에서만). 둘 다 가운데 = 기본값 -->
+    <div class="softbar" role="group" aria-label="볼 느낌 조절">
+      <label class="softrow" for="softRange">
+        <span class="soft-title">말랑함</span>
+        <span class="soft-end">단단</span>
+        <input type="range" id="softRange" min="0" max="100" step="1" value="50" aria-label="말랑함" />
+        <span class="soft-end">말랑</span>
+      </label>
+      <label class="softrow stretch" for="stretchRange">
+        <span class="soft-title">늘어남</span>
+        <span class="soft-end">조금</span>
+        <input type="range" id="stretchRange" min="0" max="100" step="1" value="50" aria-label="볼이 늘어나는 정도" />
+        <span class="soft-end">많이</span>
+      </label>
+    </div>
 
     <!-- 한 손 엄지로 닿는 하단 버튼 영역 -->
     <nav class="dock">

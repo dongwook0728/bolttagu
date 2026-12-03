@@ -27,6 +27,13 @@
 //   0(단단) ~ 0.5(실제 피부, 기본) ~ 1(말랑). 돌아오는 빠르기(ω)·출렁임(ζ)·단단해지는 정도(β)를
 //   세 가지 기준값 사이에서 이어지게 바꾼다. 톡 자국·입 따라오기도 같은 비율로 바뀐다.
 //
+// ■ 늘어남 슬라이더 (setStretch)
+//   0(조금) ~ 0.5(기본) ~ 1(많이). 최대 이동량 L 을 변형 반경의 32% ~ 55% ~ 78% 로 바꾼다.
+//   작은 움직임은 어느 쪽이든 손가락을 1:1로 따라오고, 많이 당겼을 때 어디서 멈추는지가 달라진다
+//   (조금 = 일찍 뻑뻑해짐, 많이 = 멀리까지 늘어남).
+//   늘리기의 실제 이동은 L × 0.85(warp-field 의 STRETCH.gain) 이하라서 가장 많이(78%)에서도 0.66r
+//   → warp-field 의 '접힘 없는 한계(0.68r)' 안이다. 찌부·위로 당기기는 접힘 검사(λ)가 마저 막는다.
+//
 // ■ 입의 지연 (mouth-link.js 의 MouthLag)
 //   핸들마다 '입이 느끼는 볼 이동량'을 따로 두고, 볼보다 느슨한 스프링으로 따라가게 한다.
 //   잡고 있을 때도, 놓았을 때도 항상 계산한다 → 입은 늘 볼보다 한 박자 늦게, 살짝 더 출렁인다.
@@ -41,7 +48,7 @@ export const SKIN = {
   frequency: 3.2, // 돌아오는 빠르기 (Hz)
   damping: 0.55, // 감쇠비 ζ (작을수록 출렁) — 한 번 살짝(약 12%) 넘어갔다 돌아옴
   stiffening: 1.2, // β: 늘어날수록 단단해지는 정도
-  limitRatio: 0.55, // 최대 이동량 L = 변형 반경 × 이 값 (접힘 없는 한계 0.65보다 작게)
+  limitRatio: 0.55, // 최대 이동량 L = 변형 반경 × 이 값 (늘어남 슬라이더가 0.32~0.78 로 바꾼다)
   followRate: 45, // 잡고 있을 때 손가락을 따라붙는 빠르기 (클수록 즉각적)
 };
 
@@ -62,9 +69,6 @@ const SOFT = { frequency: 2.5, damping: 0.4, stiffening: 0.8, pokeDamping: 0.24 
 const POKE_FREQ = POKE.frequency; // 실제 피부일 때 값 (볼과 같은 비율로 바꾼다)
 const MOUTH_FREQ = MOUTH.frequency;
 
-/** 기본 말랑함 = 실제 피부 */
-export const SOFTNESS_DEFAULT = 0.5;
-
 /**
  * 말랑함 바꾸기. 바로 다음 계산부터 적용된다.
  * @param {number} t 0(단단) ~ 0.5(실제 피부) ~ 1(말랑)
@@ -81,6 +85,19 @@ export function setSoftness(t) {
   const ratio = SKIN.frequency / REAL.frequency;
   POKE.frequency = POKE_FREQ * ratio;
   MOUTH.frequency = MOUTH_FREQ * ratio; // 입도 볼과 같은 비율로 (늘 볼보다 살짝 늦게)
+}
+
+// 늘어남 슬라이더의 양 끝과 가운데(= 위 기본값)
+const STRETCH_LIMIT = { less: 0.32, normal: SKIN.limitRatio, more: 0.78 };
+
+/**
+ * 볼이 늘어나는 정도 바꾸기. 바로 다음 계산부터 적용된다.
+ * @param {number} t 0(조금) ~ 0.5(기본) ~ 1(많이)
+ */
+export function setStretch(t) {
+  t = Math.min(1, Math.max(0, t));
+  const { less, normal, more } = STRETCH_LIMIT;
+  SKIN.limitRatio = t < 0.5 ? less + (normal - less) * (t / 0.5) : normal + (more - normal) * ((t - 0.5) / 0.5);
 }
 
 const STEP = 1 / 120; // 물리 계산 간격 (초)

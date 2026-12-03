@@ -17,7 +17,7 @@ import { ManualPicker } from './manual-picker.js';
 import { Stage } from './stage.js';
 import { WarpRenderer } from './warp-renderer.js';
 import { WarpField } from './warp-field.js';
-import { SkinPhysics, setSoftness, SOFTNESS_DEFAULT } from './physics.js';
+import { SkinPhysics, setSoftness, setStretch } from './physics.js';
 import { PointerInput } from './input.js';
 import { segmentHair } from './hair-segmenter.js';
 import { savePhoto } from './capture.js';
@@ -315,40 +315,48 @@ function onManualTap(clientX, clientY) {
   ui.toast('볼을 지정했어요! 잡고 당겨보세요 🍑');
 }
 
-// ---------------- 말랑함 슬라이더 ----------------
+// ---------------- 볼 느낌 슬라이더 (말랑함 · 늘어남) ----------------
 
-const SOFT_KEY = 'bolttagu.softness'; // 이 폰에서 마지막으로 고른 말랑함 (편의용, 없어도 됨)
-const SOFT_SNAP = 4; // 가운데(실제 피부) 근처 이만큼 안이면 가운데로 붙인다 → 기본값으로 돌아가기 쉽게
+const SLIDER_SNAP = 4; // 가운데(기본값) 근처 이만큼 안이면 가운데로 붙인다 → 기본값으로 돌아가기 쉽게
 
-function applySoftness(value, remember) {
-  setSoftness(value / 100);
-  if (!remember) return;
-  try {
-    localStorage.setItem(SOFT_KEY, String(value));
-  } catch {
-    /* 사생활 보호 모드 등에선 저장이 안 될 수 있음 → 무시 */
-  }
-}
-
-{
+/**
+ * 슬라이더 하나 연결. 둘 다 0~100, 가운데(50) = 기본값.
+ * 고른 값은 이 폰에 기억해 두고 다음에 열 때 그대로 쓴다 (편의용, 저장이 안 돼도 앱은 그대로 동작).
+ * @param {HTMLInputElement} input
+ * @param {string} key 기억해 둘 이름
+ * @param {(t: number) => void} apply 0~1 값을 물리에 적용하는 함수
+ */
+function setupSlider(input, key, apply) {
   let saved = null;
   try {
-    saved = localStorage.getItem(SOFT_KEY);
+    saved = localStorage.getItem(key);
   } catch {
-    /* 무시 */
+    /* 사생활 보호 모드 등에선 저장소를 못 쓸 수 있음 → 무시 */
   }
-  const v = saved === null ? NaN : Number(saved);
-  const start = v >= 0 && v <= 100 ? v : SOFTNESS_DEFAULT * 100;
-  els.softRange.value = String(start);
-  applySoftness(start, false);
+  const v0 = saved === null ? NaN : Number(saved);
+  const start = v0 >= 0 && v0 <= 100 ? v0 : 50;
+  input.value = String(start);
+  apply(start / 100);
+
+  input.addEventListener('input', () => {
+    let v = Number(input.value);
+    if (Math.abs(v - 50) <= SLIDER_SNAP && v !== 50) {
+      v = 50;
+      input.value = '50';
+    }
+    apply(v / 100);
+    try {
+      localStorage.setItem(key, String(v));
+    } catch {
+      /* 무시 */
+    }
+  });
 }
-els.softRange.addEventListener('input', () => {
-  let v = Number(els.softRange.value);
-  if (Math.abs(v - 50) <= SOFT_SNAP && v !== 50) {
-    v = 50;
-    els.softRange.value = '50';
-  }
-  applySoftness(v, true);
+
+setupSlider(els.softRange, 'bolttagu.softness', setSoftness);
+setupSlider(els.stretchRange, 'bolttagu.stretch', (t) => {
+  setStretch(t);
+  requestFrame(); // 늘어난 채로 바꾸면 새 한계에 맞춰 다시 그린다
 });
 
 // ---------------- 사진 저장 ----------------

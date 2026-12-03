@@ -21,6 +21,7 @@ export const els = {
   dotsBtn: $('dotsBtn'),
   saveBtn: $('saveBtn'),
   softRange: $('softRange'),
+  stretchRange: $('stretchRange'),
   manualCancelBtn: $('manualCancelBtn'),
   manualRedoBtn: $('manualRedoBtn'),
   manualSkipBtn: $('manualSkipBtn'),

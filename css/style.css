@@ -14,6 +14,7 @@
   --mint: #d3f4e6;        /* 민트 */
   --mint-shade: #9fdcc4;
   --mint-ink: #3d8f72;    /* 민트 위 글자 */
+  --mint-deep: #6fd3ae;   /* 강조 민트 (늘어남 슬라이더 손잡이) */
   --lavender: #e9e2ff;    /* 라벤더 */
   --lavender-shade: #c6b9f5;
   --ink: #5a4a55;         /* 글자색(검정 대신 부드러운 갈보라) */
@@ -256,17 +257,32 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
 
-/* 말랑함 슬라이더 (놀기 화면에서만) */
+/* 볼 느낌 조절 슬라이더 두 줄: 말랑함(분홍) · 늘어남(민트) — 놀기 화면에서만 */
 .softbar {
   touch-action: none; /* 아래 .dock 과 같은 이유 */
   display: none;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 8px 0;
+  padding: 4px 8px 0;
   font-size: 14px;
   color: var(--ink-soft);
 }
-.app[data-screen="play"] .softbar { display: flex; }
+.app[data-screen="play"] .softbar { display: block; }
+.softrow {
+  --track: var(--pink);
+  --thumb: var(--pink-deep);
+  --thumb-glow: rgba(255, 143, 177, 0.5);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.softrow.stretch {
+  --track: var(--mint);
+  --thumb: var(--mint-deep);
+  --thumb-glow: rgba(95, 208, 168, 0.45);
+}
+/* 두 줄의 손가락 영역(44px)을 살짝 겹쳐서 사진 자리를 덜 차지하게 */
+.softrow + .softrow { margin-top: -8px; }
+.soft-title { width: 3.3em; color: var(--ink); }
+.soft-end { width: 2.1em; text-align: center; }
 .softbar input {
   -webkit-appearance: none;
   appearance: none;
@@ -277,18 +293,18 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   background: transparent;
   cursor: pointer;
 }
-/* 막대: 연분홍, 가운데(실제 피부)에 얇은 표시선 */
+/* 막대: 연한 색, 가운데(기본값)에 얇은 표시선 */
 .softbar input::-webkit-slider-runnable-track {
   height: 10px;
   border-radius: 99px;
-  background: linear-gradient(var(--pink-deep), var(--pink-deep)) center / 2px 100% no-repeat, var(--pink);
+  background: linear-gradient(var(--thumb), var(--thumb)) center / 2px 100% no-repeat, var(--track);
 }
 .softbar input::-moz-range-track {
   height: 10px;
   border-radius: 99px;
-  background: linear-gradient(var(--pink-deep), var(--pink-deep)) center / 2px 100% no-repeat, var(--pink);
+  background: linear-gradient(var(--thumb), var(--thumb)) center / 2px 100% no-repeat, var(--track);
 }
-/* 손잡이: 진분홍 동그라미 */
+/* 손잡이: 진한 색 동그라미 */
 .softbar input::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 28px;
@@ -296,15 +312,15 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   margin-top: -9px; /* 막대 가운데에 오도록 (28 − 10) / 2 */
   border: 4px solid #fff;
   border-radius: 50%;
-  background: var(--pink-deep);
-  box-shadow: 0 2px 8px rgba(255, 143, 177, 0.5);
+  background: var(--thumb);
+  box-shadow: 0 2px 8px var(--thumb-glow);
 }
 .softbar input::-moz-range-thumb {
   width: 20px;
   height: 20px;
   border: 4px solid #fff;
   border-radius: 50%;
-  background: var(--pink-deep);
+  background: var(--thumb);
 }
 
 /* 하단 버튼 영역: 화면 모드에 맞는 버튼만 보인다 */
