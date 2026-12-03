@@ -169,7 +169,7 @@ Google **MediaPipe Face Landmarker**가 얼굴마다 점 478개를 찾습니다.
 | `vendor/mediapipe/`, `models/` | MediaPipe 라이브러리와 AI 모델 (저장소에 포함) |
 | `check.html`, `js/check.js` | 기기 점검 페이지 (문제가 생겼을 때 진단용) |
 | `tools/dev-server.js` | 개발용 로컬 서버 (외부 패키지 없음) |
-| `tools/make-icons.js` | 앱 아이콘을 코드로 그려 PNG로 만드는 스크립트 |
+| `tools/make-icons.js` | 주아 글꼴로 쓴 '볼'을 양옆으로 늘려 앱 아이콘 PNG를 만드는 스크립트 |
 
 ## 직접 실행해 보기
 
@@ -183,7 +183,7 @@ Google **MediaPipe Face Landmarker**가 얼굴마다 점 478개를 찾습니다.
 
 - 주소 끝에 `?debug`를 붙이면 얼굴 점을 볼 수 있는 **점 보이기** 버튼이 나옵니다.
 - 개발 중에는 고친 파일이 바로 보이도록 오프라인 저장을 꺼 둡니다. 시험하려면 PC에서 `http://localhost:3000/?sw`로 엽니다.
-- 아이콘을 다시 만들려면 `node tools/make-icons.js`를 실행합니다.
+- 아이콘을 다시 만들려면 `node tools/make-icons.js`를 실행합니다. (글꼴로 그리기 때문에 PC의 엣지나 크롬을 화면 없이 잠깐 띄우고, 글꼴을 받으려면 인터넷이 필요합니다)
 
 ## 지원 환경과 한계
 
@@ -196,4 +196,4 @@ Google **MediaPipe Face Landmarker**가 얼굴마다 점 478개를 찾습니다.
 
 - **MediaPipe Tasks Vision** 라이브러리와 `face_landmarker.task`, `hair_segmenter.tflite` 모델 — © Google LLC, [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) (자세한 버전·출처는 [`vendor/mediapipe/README.md`](vendor/mediapipe/README.md))
 - **주아(Jua)** 글꼴 — © Woowahan Brothers, [SIL Open Font License 1.1](https://openfontlicense.org)
-- 앱 아이콘은 `tools/make-icons.js`로 직접 그렸습니다.
+- 앱 아이콘은 주아 글꼴로 '볼'을 쓰고 가운데를 양옆으로 늘려서 `tools/make-icons.js`로 만들었습니다.
