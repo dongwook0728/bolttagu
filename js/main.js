@@ -21,6 +21,7 @@ import { SkinPhysics, setSoftness, setStretch } from './physics.js';
 import { PointerInput } from './input.js';
 import { segmentHair } from './hair-segmenter.js';
 import { segmentBody } from './body-segmenter.js';
+import { findEarEdges } from './ear-edge.js';
 import { savePhoto } from './capture.js';
 import { registerOffline } from './offline.js';
 import { takeSharedPhoto } from './share-target.js';
@@ -157,6 +158,12 @@ function rebuildFaces() {
   physics.setFaces(state.faces);
   if (state.photo && renderer) {
     field = new WarpField(state.photo.width, state.photo.height, state.faces);
+    // 귀 앞에서 실제 볼–귀 경계를 사진에서 찾아 둔다 (얼굴 층에서 귀 조각을 빼려고). 실패해도 예전처럼 동작
+    try {
+      field.setEarEdges(findEarEdges(state.photo, state.faces));
+    } catch (err) {
+      console.warn('[귀] 경계 찾기 실패 — 예전 방식으로 진행', err);
+    }
     renderer.setField(field);
     renderer.setFaceMask(field.makeFaceMask()); // 얼굴만 따로 그려서 배경이 휘지 않게
     if (state.faces.length > 0) {

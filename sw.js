@@ -44,6 +44,7 @@ const APP_FILES = [
   'js/hair-segmenter.js',
   'js/body-segmenter.js',
   'js/body-worker.js',
+  'js/ear-edge.js',
   'js/manual-picker.js',
   'js/input.js',
   'js/physics.js',

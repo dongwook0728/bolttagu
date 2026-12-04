@@ -6,9 +6,11 @@
 // 그래서 볼을 늘리면 턱 밑 목 살이 얼굴 폭의 약 5% 폭으로 같이 끌려갔다.
 //
 // 이 모델은 사진을 픽셀마다 배경·머리카락·몸 피부·얼굴 피부·옷·기타 6가지로 나눈다.
-// 그중 '몸 피부(목·팔·손)'를 찾아서, 얼굴 층과 움직임에서 그 부분을 뺀다(warp-field.js 의 setBodyMap).
-//   · '옷'은 쓰지 않는다 — 옷은 원래 얼굴 층 밖이라 볼을 따라가지 않는다. 넣으면 볼 옆 어두운 배경을
-//     옷으로 잘못 봤을 때 볼 끝선만 깎일 수 있다
+// 그중 두 가지를 찾아서 얼굴 층과 움직임에서 뺀다(warp-field.js 의 setBodyMap):
+//   · 몸 피부(목·팔·손) → 목 빼기 (BODY)
+//   · 배경·옷·소품(얼굴·머리카락·몸이 아닌 것) → 볼 옆 띠 깎기 (BACK).
+//     얼굴 층은 볼 끝선이 반투명해지지 않게 윤곽보다 얼굴 폭의 약 5% 넓게 칠하는데, 그 띠에 든 벽·의자·휴대폰이
+//     볼을 늘릴 때 같이 끌려 나갔다. 배경과 옷은 AI가 서로 헷갈려도 둘 다 '빼는 것'이라 합쳐서 쓴다
 //   · 귀는 이 모델이 '얼굴 피부'로 봐서 여기서는 못 뺀다 → 귀는 warp-field.js 의 EAR 방식 그대로
 //   · 머리카락은 이미 따로 맞춰 둔 머리카락 모델(hair-segmenter.js)을 그대로 쓴다
 //
@@ -16,7 +18,7 @@
 // 그래서 얼굴마다 주변(얼굴 폭 × 2.2 정사각형)만 잘라서, 얼굴이 기울었으면 똑바로 세워서 넣는다.
 //
 // AI 계산은 화면이 멈추지 않게 웹 워커(body-worker.js)에서 한다. 여기서는 자르기와 결과 옮겨 담기만 한다.
-// 결과는 사진과 같은 비율의 '몸 지도'(0 = 몸 아님, 255 = 확실히 몸 피부).
+// 결과는 사진과 같은 비율의 지도 두 장: data = 몸 피부일 확률, back = 배경·옷·소품일 확률 (0 ~ 255).
 // 사진은 폰 밖으로 나가지 않는다 — 모델이 브라우저 안에서 돈다.
 // =============================================================
 
@@ -50,7 +52,7 @@ function getWorker() {
   return worker;
 }
 
-/** 잘라 낸 그림 한 장을 워커에 보내 '몸 피부일 확률' 지도를 받는다 */
+/** 잘라 낸 그림 한 장을 워커에 보내 '몸 피부일 확률'·'배경일 확률' 지도를 받는다 */
 function segmentInWorker(bitmap) {
   return new Promise((resolve, reject) => {
     const id = nextId++;
@@ -60,16 +62,17 @@ function segmentInWorker(bitmap) {
 }
 
 /**
- * 얼굴마다 주변을 잘라서 몸(몸 피부) 지도를 만든다.
+ * 얼굴마다 주변을 잘라서 몸(몸 피부) 지도와 배경 지도를 만든다. (잘라 낸 곳 밖은 둘 다 0 = 빼지 않음)
  * @param {HTMLCanvasElement} photo
  * @param {Array} faces 얼굴 리그 목록 (faceWidth, mouthLeft, mouthRight, mouthCenter)
- * @returns {Promise<{width:number, height:number, data:Uint8Array}>}
+ * @returns {Promise<{width:number, height:number, data:Uint8Array, back:Uint8Array}>}
  */
 export async function segmentBody(photo, faces) {
   const s = Math.min(1, MAP_MAX / Math.max(photo.width, photo.height));
   const w = Math.max(1, Math.round(photo.width * s));
   const h = Math.max(1, Math.round(photo.height * s));
   const data = new Uint8Array(w * h);
+  const back = new Uint8Array(w * h);
   // 잘라 낸 그림이 겹치는 곳은 그 그림 가운데에 더 가까운 쪽 결과를 쓴다 (가장자리는 주변을 덜 봐서 덜 정확)
   const best = new Float32Array(w * h).fill(Infinity);
 
@@ -98,7 +101,7 @@ export async function segmentBody(photo, faces) {
     ctx.translate(-cx, -cy);
     ctx.drawImage(photo, 0, 0);
 
-    const { width: mw, height: mh, data: skin } = await segmentInWorker(await createImageBitmap(crop));
+    const { width: mw, height: mh, data: skin, back: bg } = await segmentInWorker(await createImageBitmap(crop));
 
     // 잘라 낸 정사각형이 지도에서 차지하는 범위 (돌아가 있으므로 넉넉히)
     const reach = half * (Math.abs(c) + Math.abs(sn));
@@ -127,11 +130,18 @@ export async function segmentBody(photo, faces) {
         const by = Math.min(mh - 1, ay + 1);
         const tx = fx - ax;
         const ty = fy - ay;
-        const top = skin[ay * mw + ax] * (1 - tx) + skin[ay * mw + bx] * tx;
-        const bottom = skin[by * mw + ax] * (1 - tx) + skin[by * mw + bx] * tx;
-        data[k] = Math.round((top * (1 - ty) + bottom * ty) * 255);
+        const k00 = ay * mw + ax;
+        const k10 = ay * mw + bx;
+        const k01 = by * mw + ax;
+        const k11 = by * mw + bx;
+        const w00 = (1 - tx) * (1 - ty);
+        const w10 = tx * (1 - ty);
+        const w01 = (1 - tx) * ty;
+        const w11 = tx * ty;
+        data[k] = Math.round((skin[k00] * w00 + skin[k10] * w10 + skin[k01] * w01 + skin[k11] * w11) * 255);
+        back[k] = Math.round((bg[k00] * w00 + bg[k10] * w10 + bg[k01] * w01 + bg[k11] * w11) * 255);
       }
     }
   }
-  return { width: w, height: h, data };
+  return { width: w, height: h, data, back };
 }

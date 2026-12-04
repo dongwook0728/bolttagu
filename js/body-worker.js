@@ -1,7 +1,8 @@
 // =============================================================
 // body-worker.js — 목 구분 AI를 화면과 따로 돌리는 '웹 워커'(백그라운드 일꾼)
 // -------------------------------------------------------------
-// body-segmenter.js 가 얼굴 주변을 잘라 낸 그림을 보내면, 여러 부위 구분 모델로 '몸 피부일 확률'을 계산해 돌려준다.
+// body-segmenter.js 가 얼굴 주변을 잘라 낸 그림을 보내면, 여러 부위 구분 모델로
+// '몸 피부일 확률'과 '배경(얼굴·머리카락·몸이 아닌 것)일 확률'을 계산해 돌려준다.
 //
 // 왜 따로 돌리나: AI를 화면(메인 스레드)에서 돌리면 계산하는 동안 화면이 멈춘다.
 //   GPU로 돌리면 처음 한 번 준비(그래픽 프로그램 만들기)에 이 PC에서 약 4초가 걸려, 얼굴을 찾자마자
@@ -14,7 +15,11 @@
 // 사진은 폰 밖으로 나가지 않는다 — 워커도 같은 브라우저 안이다.
 // =============================================================
 
-const BODY_SKIN = 2; // 모델 결과 칸 번호: 0 배경, 1 머리카락, 2 몸 피부, 3 얼굴 피부, 4 옷, 5 기타
+// 모델 결과 칸 번호: 0 배경, 1 머리카락, 2 몸 피부, 3 얼굴 피부, 4 옷, 5 기타(소품)
+const BACKGROUND = 0;
+const BODY_SKIN = 2;
+const CLOTHES = 4;
+const OTHERS = 5;
 const WASM_DIR = new URL('../vendor/mediapipe/wasm', self.location.href).href;
 const MODEL_URL = new URL('../models/selfie_multiclass_256x256.tflite', self.location.href).href;
 
@@ -41,7 +46,8 @@ async function create() {
   });
 }
 
-// 받는 것: { id, bitmap(잘라 낸 그림) } → 돌려주는 것: { id, width, height, data(몸 피부일 확률) } 또는 { id, error }
+// 받는 것: { id, bitmap(잘라 낸 그림) }
+// 돌려주는 것: { id, width, height, data(몸 피부일 확률), back(배경·옷·소품일 확률) } 또는 { id, error }
 self.onmessage = async (event) => {
   const { id, bitmap } = event.data;
   try {
@@ -49,10 +55,15 @@ self.onmessage = async (event) => {
     const result = segmenter.segment(bitmap);
     const masks = result.confidenceMasks || [];
     try {
-      if (masks.length <= BODY_SKIN) throw new Error('부위 구분 결과가 없어요');
+      if (masks.length <= OTHERS) throw new Error('부위 구분 결과가 없어요');
       const mask = masks[BODY_SKIN];
       const data = mask.getAsFloat32Array().slice(); // 복사해 두고 원본은 아래에서 정리
-      self.postMessage({ id, width: mask.width, height: mask.height, data }, [data.buffer]);
+      // 얼굴·머리카락·몸이 아닌 것 = 배경 + 옷 + 소품 (볼 옆 벽·의자·휴대폰 등)
+      const back = masks[BACKGROUND].getAsFloat32Array().slice();
+      const clothes = masks[CLOTHES].getAsFloat32Array();
+      const others = masks[OTHERS].getAsFloat32Array();
+      for (let i = 0; i < back.length; i++) back[i] = Math.min(1, back[i] + clothes[i] + others[i]);
+      self.postMessage({ id, width: mask.width, height: mask.height, data, back }, [data.buffer, back.buffer]);
     } finally {
       for (const m of masks) m.close(); // 메모리 정리
     }
