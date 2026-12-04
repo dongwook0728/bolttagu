@@ -96,7 +96,21 @@ const EAR_L = [356, 454, 323, 361];
 const EAR_EDGE = new Set([127, 234, 93, 356, 454, 323]); // 얼굴 윤곽을 넓히지 않는 귀 앞 점 (silhouetteOf)
 //   feather = 배경 층 고정이 풀리는 거리, cut = 오려 낸 곳이 윤곽을 따라 얼굴 쪽으로 풀리는 거리
 //   (cut 이 좁으면 늘릴 때 볼 끝선에 계단처럼 파인 자국이 생겼다)
+//   (윤곽 '안쪽'까지 빼서 얼굴과 귀 사이 그늘선을 귀 쪽에 남기는 방법도 해 봤는데, 볼을 위아래로 움직이면
+//    제자리에 남은 얇은 띠가 귀 앞에 살색 선으로 드러나고, 머리카락이 볼을 덮은 사진은 경계가 들쭉날쭉해져서 뺐다)
 const EAR = { width: 0.16, feather: 0.05, cut: 0.08 };
+
+// 몸(목) 빼기: AI(body-segmenter.js)가 '몸 피부'라고 한 곳은 얼굴 층에서 빼고, 그 자리 배경 층도 볼을 따라가지 않게 한다.
+//   얼굴 윤곽은 턱 아래에서 실제 턱선보다 조금 아래(목)를 지나고, 얼굴 층은 그보다 더 넓게 칠해서
+//   볼을 늘리면 턱 밑 목 살이 얼굴 폭의 약 5% 폭으로 통째로 같이 끌려갔다.
+//   lo ~ hi = 몸일 확률을 '빼는 정도' 0 → 1 로 바꾸는 범위,
+//   rim = 윤곽 안쪽으로 이만큼(얼굴 폭 대비)까지만 뺀다 → AI가 얼굴 안을 몸으로 잘못 봐도 얼굴에 구멍이 나지 않는다
+//   hold = 목 근처(얼굴 폭 대비, 흐림 반경)에서는 배경 층이 볼을 따라 '밖으로' 나가지 않게 한다.
+//   배경 층은 원래 얼굴 안쪽이면 볼과 똑같이 움직이는데(얼굴 층에 가려서 안 보임), 윤곽 바깥은 제자리라서
+//   볼을 밖으로 늘리면 그 경계가 겹쳐 계단처럼 깨진다. 늘 얼굴 층에 가려져 있었지만, 목을 빼서 생긴 구멍으로
+//   그 깨진 곳이 보여 턱 모서리가 들쭉날쭉해졌다 → 목 근처 배경은 제자리(안으로 끌리는 것만)로 두면,
+//   목 구멍으로는 제자리 목과 뒤 배경이 보이고 그 위를 볼이 미끄러져 지나간다
+const BODY = { lo: 0.42, hi: 0.58, rim: 0.08, hold: 0.15 };
 
 // 턱: 찌부하면 볼 아래 살이 모이며 턱이 V자로 좁아지고 뾰족해졌다.
 //   그래서 턱 윤곽 근처에서는 '얼굴 안쪽으로 들어가는' 움직임만 뺀다 (keepJawIn).
@@ -336,6 +350,10 @@ export class WarpField {
     this.shadeFade = new Float32Array(n); // 음영을 넣는 정도 (얼굴 윤곽 0 → 안쪽 1, SHADE.edge)
     this.visible = new Uint8Array(n); // 얼굴 층에서 보이는 정점 (접힘 검사 대상)
     this.hairCover = null; // 머리카락이 있는 정도 (setHairCover, 머리카락 구분이 끝나야 생김)
+    this.bodyIn = new Float32Array(n); // 목인 정도 (얼굴 층에서 뺀 정도, setBodyMap — 몸 구분이 끝나야 생김)
+    this.bodyHold = new Float32Array(n); // 목 근처라서 배경 층이 밖으로 따라가지 않는 정도 (BODY.hold)
+    this.bodyMap = null; // 몸(목) 지도 (setBodyMap)
+    this.baseMask = null; // 목 빼기 전 얼굴 투명도 지도 (makeFaceMask 를 목 지도와 함께 다시 부를 때 그대로 다시 씀)
     this.silhouettes = faces.map((f) => silhouetteOf(f));
     this.computeFaceRegion();
 
@@ -513,6 +531,43 @@ export class WarpField {
     });
   }
 
+  /**
+   * 몸(목) 지도를 받아, 정점마다 목인 정도(bodyIn)와 목 근처인 정도(bodyHold)를 계산해 둔다.
+   *   bodyHold: bodyIn 을 BODY.hold 반경으로 두 번 흐려 넓힌 값. 목에서 얼굴 폭의 약 15%까지 1, 30%에서 0
+   * (얼굴 투명도 지도도 이 지도를 반영해 다시 만들어야 한다 → main.js 가 makeFaceMask 를 다시 부른다)
+   * @param {{width:number, height:number, data:Uint8Array}} map body-segmenter.js 의 결과
+   */
+  setBodyMap(map) {
+    this.bodyMap = map;
+    const { rest, bodyIn, bodyHold, count, cols, rows } = this;
+    if (!this.faceInfo.length) return;
+    for (let i = 0; i < count; i++) bodyIn[i] = this.bodyCutAt(rest[i * 2], rest[i * 2 + 1]);
+    const minFw = Math.min(...this.faceInfo.map((f) => f.fw));
+    const R = Math.max(1, Math.round((BODY.hold * minFw) / Math.max(this.cellW, this.cellH)));
+    const tmp = new Float32Array(count);
+    const all = [0, cols - 1, 0, rows - 1];
+    bodyHold.set(bodyIn);
+    blurGrid(bodyHold, bodyHold, tmp, cols, all, R);
+    blurGrid(bodyHold, bodyHold, tmp, cols, all, R);
+    for (let i = 0; i < count; i++) bodyHold[i] = Math.max(bodyIn[i], Math.min(1, bodyHold[i] * 4)); // 목 가장자리(흐린 값 약 0.5)보다 넓게 1
+  }
+
+  /** 사진 좌표 (x, y)를 얼굴 층에서 빼는 정도 (0~1) = 몸일 확률 × 윤곽 안쪽 깊이 제한 (BODY) */
+  bodyCutAt(x, y) {
+    const map = this.bodyMap;
+    const mx = Math.min(map.width - 1, Math.max(0, Math.floor((x * map.width) / this.photoW)));
+    const my = Math.min(map.height - 1, Math.max(0, Math.floor((y * map.height) / this.photoH)));
+    const cut = smooth01((map.data[my * map.width + mx] / 255 - BODY.lo) / (BODY.hi - BODY.lo));
+    if (cut <= 0) return 0;
+    // 얼굴 안으로 BODY.rim 넘게 들어간 곳은 빼지 않는다 (AI 실수로 얼굴에 구멍이 나지 않게)
+    let keep = 1;
+    this.silhouettes.forEach((hull, k) => {
+      const { inside, edge } = hullDistance(hull, x, y);
+      if (inside) keep = Math.min(keep, 1 - smooth01(edge / (BODY.rim * this.faceInfo[k].fw)));
+    });
+    return cut * keep;
+  }
+
   /** 다각형 주변(reach 이내) 사각형 안의 정점마다 fn(i) */
   forEachNear(hull, reach, fn) {
     const xs = hull.map((p) => p.x);
@@ -535,10 +590,6 @@ export class WarpField {
     const s = Math.min(1, 1024 / Math.max(this.photoW, this.photoH)); // 너무 크면 줄여서 (가장자리는 부드러워짐)
     const w = Math.max(1, Math.round(this.photoW * s));
     const h = Math.max(1, Math.round(this.photoH * s));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     // 경계는 아주 살짝 흐린다(칼로 오린 듯한 계단 대신 매끈한 선). 흐림은 상자 흐림 2번 → 반경 × 2 만큼 번진다.
     const minFw = Math.min(...this.faceInfo.map((f) => f.fw));
     const radius = Math.max(1, Math.round(minFw * 0.006 * s));
@@ -547,6 +598,13 @@ export class WarpField {
     //   윤곽을 기준으로 안팎으로 흐리면 실제 볼 끝선이 반투명해진다. 가만히 있을 땐 밑에 같은 그림이 있어 안 보이지만,
     //   볼을 늘리면 반투명한 끝선이 머리카락 위로 나가서 끝선이 뿌옇고 옅어 보였다.
     const grow = 2 * radius + 1 + Math.round(minFw * 0.01 * s);
+    // 목 지도가 나중에 오면 이 함수를 다시 부르는데, 목 빼기 전까지는 늘 같은 결과라서 처음 만든 것을 다시 쓴다
+    //   (처음부터 다시 만들면 이 PC에서도 약 0.1초 화면이 멈췄다)
+    if (this.baseMask) return this.cutBodyFromMask(this.baseMask.slice(), w, h, s, radius, grow);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff';
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2 * grow; // 선 굵기의 절반이 바깥으로 나간다
@@ -587,6 +645,81 @@ export class WarpField {
           if (out.inside) continue; // 윤곽 안(볼)은 그대로
           const cut = 1 - smooth01(hullDistance(ear, x + 0.5, y + 0.5).dist / f); // 귀 영역 1 → 밖 0
           if (cut > 0) data[k] = Math.round(data[k] * (1 - cut * smooth01(out.dist / edge)));
+        }
+      }
+    }
+
+    this.baseMask = data.slice();
+    return this.cutBodyFromMask(data, w, h, s, radius, grow);
+  }
+
+  /**
+   * 얼굴 투명도 지도에서 목을 뺀다 (몸 구분 setBodyMap 이 끝난 뒤에만, 아니면 그대로 돌려줌)
+   * @param {Uint8Array} data 얼굴 투명도 지도 (w × h, 이 안을 고친다)
+   * @param {number} s 사진 → 지도 배율
+   * @param {number} radius 테두리 흐림 반경 (지도 픽셀)
+   * @param {number} grow 윤곽을 넓혀 칠한 폭 (지도 픽셀)
+   */
+  cutBodyFromMask(data, w, h, s, radius, grow) {
+    if (this.bodyMap) {
+      // 얼굴 둘레(넓힌 띠와 흐림 폭 포함)만 계산한다 — 사진 전체를 돌면 그만큼 화면이 잠깐 멈췄다
+      const pad = 6 * grow + 2 * radius + 2;
+      let bx0 = Infinity;
+      let by0 = Infinity;
+      let bx1 = -Infinity;
+      let by1 = -Infinity;
+      for (const hull of this.silhouettes) {
+        for (const p of hull) {
+          bx0 = Math.min(bx0, p.x * s);
+          by0 = Math.min(by0, p.y * s);
+          bx1 = Math.max(bx1, p.x * s);
+          by1 = Math.max(by1, p.y * s);
+        }
+      }
+      bx0 = Math.max(0, Math.floor(bx0 - pad));
+      by0 = Math.max(0, Math.floor(by0 - pad));
+      bx1 = Math.min(w, Math.ceil(bx1 + pad));
+      by1 = Math.min(h, Math.ceil(by1 + pad));
+      const bw = bx1 - bx0;
+      const bh = by1 - by0;
+      if (bw > 0 && bh > 0) {
+        const cut = new Uint8Array(bw * bh); // 목이라서 빼는 정도 (0~255)
+        for (let y = 0; y < bh; y++) {
+          for (let x = 0; x < bw; x++) {
+            if (data[(y + by0) * w + x + bx0] > 0) {
+              cut[y * bw + x] = Math.round(255 * this.bodyCutAt((x + bx0 + 0.5) / s, (y + by0 + 0.5) / s));
+            }
+          }
+        }
+        // 빼는 경계도 얼굴 테두리처럼 아주 살짝 흐린다 (턱 밑 경계가 배경 위로 나갈 때 매끈하게)
+        boxBlur(cut, bw, bh, radius);
+        // 윤곽 바깥 띠(넓혀 칠한 곳)는 목 옆이면 목이 아니어도 뺀다.
+        //   턱 모서리에서는 띠에 목 뒤 의자·배경이 들어가는데, 목만 빼면 그 조각만 얼굴 층에 남아
+        //   볼을 늘릴 때 턱 끝에 검은 조각이 붙어 끌려 나갔다.
+        const near = cut.slice();
+        boxBlur(near, bw, bh, 2 * grow); // 목에서 띠 폭(약 2 × grow) 안쪽이면 0보다 크다
+        const canvas = document.createElement('canvas');
+        canvas.width = bw;
+        canvas.height = bh;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.fillStyle = '#fff';
+        ctx.translate(-bx0, -by0);
+        for (const hull of this.silhouettes) {
+          ctx.beginPath();
+          hull.forEach((p, k) => (k ? ctx.lineTo(p.x * s, p.y * s) : ctx.moveTo(p.x * s, p.y * s)));
+          ctx.closePath();
+          ctx.fill(); // 넓히지 않은 윤곽 안쪽 (테두리 칸은 덮인 만큼 회색)
+        }
+        const inside = ctx.getImageData(0, 0, bw, bh).data;
+        for (let y = 0; y < bh; y++) {
+          for (let x = 0; x < bw; x++) {
+            const k = (y + by0) * w + x + bx0;
+            if (data[k] === 0) continue;
+            const j = y * bw + x;
+            const out = 1 - inside[j * 4] / 255; // 윤곽 바깥이면 1
+            const c = Math.max(cut[j] / 255, out * Math.min(1, (near[j] / 255) * 4));
+            if (c > 0) data[k] = Math.round(data[k] * (1 - c));
+          }
         }
       }
     }
@@ -1283,16 +1416,26 @@ export class WarpField {
 
           // 배경 층: 얼굴이 안으로 들어가며 생긴 빈틈만, 윤곽 바로 옆 좁은 띠의 배경을 늘려서 채운다
           //   (예전엔 볼이 미는 범위 전체에서 배경이 끌려 들어와, 찌부할 때 배경까지 같이 휘었다)
-          const fin = faceIn[i];
+          //   목 근처(bodyHold)는 윤곽 안쪽이라도 얼굴 바깥처럼 다룬다 — 목을 얼굴 층에서 빼서 배경 층이 보이기 때문 (BODY)
+          //   (윤곽 안쪽인 곳은 outX 가 없으므로 얼굴 가운데에서 바깥쪽 방향(rad)으로 '안으로 끌리는 양'만 따라간다)
+          const fin = faceIn[i] * (1 - this.bodyHold[i]);
           if (fin >= 1) {
             positionsBg[i * 2] = x + dx;
             positionsBg[i * 2 + 1] = y + dy;
           } else {
-            const inward = Math.min(0, dx * outX[i] + dy * outY[i]) * this.seamFade[i]; // 얼굴 쪽으로 끌리는 양 (음수)
+            let ox = outX[i];
+            let oy = outY[i];
+            let seam = this.seamFade[i];
+            if (ox === 0 && oy === 0) {
+              ox = radX[i];
+              oy = radY[i];
+              seam = 1;
+            }
+            const inward = Math.min(0, dx * ox + dy * oy) * seam; // 얼굴 쪽으로 끌리는 양 (음수)
             // 귀는 제자리 (얼굴 층이 귀 앞쪽을 덮지 않으므로, 귀가 끌려 들어오지 않게 배경 층에서 붙잡는다)
             const keep = 1 - this.earPin[i] * (1 - fin);
-            positionsBg[i * 2] = x + (fin * dx + (1 - fin) * inward * outX[i]) * keep;
-            positionsBg[i * 2 + 1] = y + (fin * dy + (1 - fin) * inward * outY[i]) * keep;
+            positionsBg[i * 2] = x + (fin * dx + (1 - fin) * inward * ox) * keep;
+            positionsBg[i * 2 + 1] = y + (fin * dy + (1 - fin) * inward * oy) * keep;
           }
         }
       }

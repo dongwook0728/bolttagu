@@ -102,7 +102,7 @@
 
 **확정된 계획 (1단계에서 사용자 확인):**
 - 기술: 빌드 없는 순수 HTML/CSS/JS(ES 모듈) · MediaPipe Face Landmarker(모델·wasm은 `vendor/`, `models/`에 저장소 포함) · WebGL2 메시 변형(눈·코 고정 마스크, 반경 대비 이동량 제한으로 접힘 방지) · 직접 구현한 스프링-댐퍼 물리(비선형 저항, 입은 별도 스프링으로 지연) · Pointer Events · toBlob+Web Share
-- 파일 구조: `js/` 아래 main, photo-loader, face-detector, manual-picker, face-rig, physics, mouth-link, warp-renderer, input, capture, ui (motion은 흔들기 제외로 삭제) + ⑧에서 offline, share-target, 최상위 sw.js·manifest.webmanifest·icons/, tools/make-icons.js
+- 파일 구조: `js/` 아래 main, photo-loader, face-detector, manual-picker, face-rig, physics, mouth-link, warp-renderer, input, capture, ui (motion은 흔들기 제외로 삭제) + ⑧에서 offline, share-target, 최상위 sw.js·manifest.webmanifest·icons/, tools/make-icons.js + ⑧ 이후 body-segmenter·body-worker(목 구분 AI)
 - 개발 환경: 프로젝트 위치 `C:\Users\user\dev\bolttagu` (OneDrive 밖) · Git 2.56 · Node.js 26 · `npm run dev` = `tools/dev-server.js`(외부 패키지 없음, 3000번 포트, 폰 접속 주소 출력)
 - 폰 테스트: ②~④는 같은 와이파이 `http://<PC IP>:3000`(최근 `192.168.0.3`, 와이파이마다 바뀜 — dev 서버가 출력), ⑥의 공유(Web Share)는 https에서만 됨 → http에서는 내려받기로 대체. https가 꼭 필요하면 폰 크롬 `chrome://flags`의 'Insecure origins treated as secure'에 주소를 넣는 방법(설치 없음)을 먼저 제안 (Cloudflare 터널은 프로그램 설치 필요 + 스마트 앱 컨트롤 문제)
 - GitHub: 사용자 `dongwook0728`, 저장소 `bolttagu`(Public), 커밋 이메일은 noreply 주소
@@ -162,8 +162,8 @@
 
 **⑧단계 결과:** (핵심: `sw.js`, `js/offline.js`, `js/share-target.js`, `manifest.webmanifest`, `tools/make-icons.js`)
 - 배포: GitHub Pages(main / root, `.nojekyll`) → https://dongwook0728.github.io/bolttagu/ . `git push` 후 약 1분이면 반영
-- 홈 화면 앱(PWA): manifest(standalone, 크림색) + 서비스 워커. 앱 파일은 '인터넷 먼저'(3.5초 넘으면 저장본), AI 파일(19MB)은 '저장본 먼저', 글꼴은 쓴 것만 저장
-  - ⚠️ MediaPipe·모델 파일을 바꾸면 `sw.js` 의 `AI_CACHE` 번호(v1)를 올려야 폰이 새 파일을 받음. 새 js 파일을 만들면 `APP_FILES` 에도 추가
+- 홈 화면 앱(PWA): manifest(standalone, 크림색) + 서비스 워커. 앱 파일은 '인터넷 먼저'(3.5초 넘으면 저장본), AI 파일(19MB → 목 모델 추가로 지금 약 35MB)은 '저장본 먼저', 글꼴은 쓴 것만 저장
+  - ⚠️ MediaPipe·모델 파일을 바꾸면 `sw.js` 의 `AI_CACHE` 번호(v1)를 올려야 폰이 새 파일을 받음(새 AI 파일을 '추가'만 할 땐 안 올려도 됨 — 설치 때 없는 것만 받음). 새 js 파일을 만들면 `APP_FILES` 에도 추가
   - 서비스 워커는 https 에서만 켬. localhost 는 `?sw` 로 시험(없이 열면 남은 서비스 워커를 끔). 폰 개발 주소(http://192.168…)는 브라우저가 허용 안 함
   - 첫 방문 때 AI 준비가 끝난 뒤 등록 → 같은 파일을 두 번 받지 않게
 - 카메라 버튼: `capture="user"`(셀카). 주 입력이 손가락(`pointer: coarse`)일 때만 보임 — 이 PC는 터치스크린이라 '터치 가능'으로 판단하면 안 됨
@@ -186,8 +186,21 @@
 - 직접 지정 새로 만듦(`manual-picker.js`·`main.js` 의 직접 지정 부분): 사람 수(1~6, 사람마다 테두리 색) → 볼·볼·입 → 표시는 끌어서 옮기기 → [크기 조절] 화면(전체 슬라이더 + 볼 표시를 눌러 고른 볼만 슬라이더, 여러 개 고르면 비율 유지, 분홍 미리보기 원은 손 떼면 0.45초에 사라짐) → [확인]. 다시 열면 지난 표시 그대로. 얼굴 폭 = 두 볼 사이 × 1.6(한 볼만이면 볼-입 × 3), 볼 크기 배율 0.5~2배
 - 시험: `test-photos/`(git 제외) 사진들로 옆/한쪽/옆아래/아래/찌부 자세에서 λ와 턱끝 내려감을 재서 확인 — 모두 λ 0.95 이상(작은 얼굴 사진의 찌부·아래 제외), 접힘 없음
 
-**다음에 할 일:** 없음 — 8단계 모두 완료. 남은 확인: 친구 아이폰으로 ① 사파리 '저장' → 공유 창 → 이미지 저장 ② 공유(□↑) → 홈 화면에 추가
+**⑧ 이후 개선 2 — 목 (2026-12-04, 배포함):** (사용자: "볼 말고 목이랑 귀가 따라온다" → 방법 3(AI로 목 찾기) 선택, 모델 내려받기 허락)
+- 원인: 얼굴 윤곽 점이 턱 밑에서 실제 턱선보다 아래(목)를 지나고, 얼굴 층은 그보다 넓게 칠해서 목 살이 얼굴 폭의 약 5% 폭으로 같이 끌려감
+- AI: MediaPipe `selfie_multiclass_256x256.tflite`(16MB, 칸 2 = 몸 피부). 귀는 '얼굴 피부'로 봐서 못 뺌. `body-segmenter.js` 가 얼굴마다 얼굴 폭 × 2.2 정사각형을 똑바로 세워 384px로 잘라 `body-worker.js`(웹 워커, CPU)에 보내고, 결과는 이웃 4칸 섞어 읽어 긴 변 1024 '몸 지도'로
+  - 워커인 이유: 화면(메인)에서 GPU로 돌리면 첫 실행 때 이 PC에서 3.8초 화면이 멈춤, 메인 CPU는 매번 0.5초 멈춤 → 워커 CPU는 멈춤 없음(얼굴 찾은 뒤 1~2초 뒤에 적용). 적용(setBodyMap + 마스크)은 약 20ms — 목 빼기 전 마스크를 `baseMask` 로 다시 씀
+  - 일반 워커 + `import()` (모듈 워커에선 MediaPipe 의 importScripts 가 안 돼서 실패). 워커가 안 되면 목 빼기 없이 예전처럼
+- `warp-field.js` `BODY` {lo 0.42, hi 0.58, rim 0.08, hold 0.15}: 얼굴 층에서 목 빼기(`cutBodyFromMask`, 윤곽 안쪽은 rim 까지만), 경계 살짝 흐림. 윤곽 바깥 띠는 목 옆이면 목이 아니어도 뺌(턱 모서리 띠에 든 의자 조각이 볼에 붙어 끌려 나갔음)
+  - 배경 층: 목 근처(`bodyHold`)는 윤곽 안이라도 밖으로 안 따라감. 윤곽 안 배경은 볼과 같이 움직이고 바깥은 제자리라 그 경계가 계단처럼 깨지는데(늘 얼굴 층에 가려 안 보였음), 목을 빼서 생긴 구멍으로 보여 턱 모서리가 들쭉날쭉했음
+  - 몸 지도를 가장 가까운 칸만 읽었을 땐 턱 밑 경계가 계단처럼 각졌음(배경 위로 나가면 보임) → 이웃 4칸 섞기 + 흐림
+- 귀: 윤곽 '안쪽'까지 오려 귀 앞 그늘을 귀 쪽에 남기는 방법을 해 봤으나, 위아래로 움직이면 귀 앞에 살색 선이 남고 머리카락이 볼을 덮은 사진은 경계가 들쭉날쭉해서 되돌림 → 귀는 예전(EAR) 그대로
+- 시험: 15·17·original·16·19 모든 자세에서 λ 그대로, 바뀐 곳은 턱 모서리 목뿐. 두 얼굴 합성 사진도 얼굴마다 목 찾음. 오프라인(워커·모델 포함)·공유·얼굴 없음·큰 가로·저장 통과
+
+**다음에 할 일:** 목 개선을 갤럭시에서 확인(배포 주소). 그 밖엔 없음 — 8단계 모두 완료. 남은 확인: 친구 아이폰으로 ① 사파리 '저장' → 공유 창 → 이미지 저장 ② 공유(□↑) → 홈 화면에 추가
 **남은 문제:**
+- 귀: 볼을 중간쯤 늘리면 귀볼 아래쪽이 볼 끝에 조금 붙어 끌려 나갈 수 있음(사용자 사진). AI로는 귀 구분이 안 되고 귀 앞 오려 내기는 실패 → 다른 방법 필요
+- 머리카락 AI는 아직 화면(메인)에서 GPU로 돌아 첫 준비 때 화면이 잠깐 멈춤(이 PC 약 2.7초, 얼굴 인식 AI도 약 3.5초 — 이건 '찾는 중' 동안). 원하면 목처럼 워커로 옮길 수 있음
 - 단체사진의 아주 작은 얼굴은 놓칠 수 있음(얼굴 검출기가 근거리용) — 타일 분할 인식은 사용자 결정으로 안 함
 - 사용자는 갤럭시만 있음 → 아이폰 전용 처리(사진 저장 = 공유 창, 홈 화면 앱)는 친구 아이폰으로 확인 필요
 - 갤럭시 공유 목록·오프라인은 PC에서 같은 동작을 흉내 내 시험함 → 실제 갤럭시에서도 한 번 확인 권장(설치 후 공유 목록에 뜨기까지 조금 걸릴 수 있음)

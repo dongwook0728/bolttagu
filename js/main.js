@@ -20,6 +20,7 @@ import { WarpField } from './warp-field.js';
 import { SkinPhysics, setSoftness, setStretch } from './physics.js';
 import { PointerInput } from './input.js';
 import { segmentHair } from './hair-segmenter.js';
+import { segmentBody } from './body-segmenter.js';
 import { savePhoto } from './capture.js';
 import { registerOffline } from './offline.js';
 import { takeSharedPhoto } from './share-target.js';
@@ -158,7 +159,10 @@ function rebuildFaces() {
     field = new WarpField(state.photo.width, state.photo.height, state.faces);
     renderer.setField(field);
     renderer.setFaceMask(field.makeFaceMask()); // 얼굴만 따로 그려서 배경이 휘지 않게
-    if (state.faces.length > 0) updateHair();
+    if (state.faces.length > 0) {
+      updateHair();
+      updateBody();
+    }
   }
   stage.setScene({ faces: state.faces });
   stage.drawPhoto();
@@ -181,6 +185,24 @@ async function updateHair() {
     stage.drawPhoto();
   } catch (err) {
     console.warn('[머리카락] 구분 실패 — 머리카락 층 없이 진행', err);
+  }
+}
+
+/**
+ * 목 빼기 (뒤에서 조용히). 끝나면 얼굴 층에서 목을 빼서, 볼을 늘려도 목이 따라오지 않는다.
+ * 실패해도 앱은 그대로 동작한다 — 턱 밑 목이 조금 따라올 뿐. 그사이 사진이나 얼굴 목록이 바뀌었으면 결과를 버린다.
+ */
+async function updateBody() {
+  const photo = state.photo;
+  const forField = field;
+  try {
+    const body = await segmentBody(photo, state.faces.slice());
+    if (photo !== state.photo || field !== forField) return;
+    field.setBodyMap(body);
+    renderer.setFaceMask(field.makeFaceMask());
+    stage.drawPhoto();
+  } catch (err) {
+    console.warn('[목] 구분 실패 — 목 빼기 없이 진행', err);
   }
 }
 

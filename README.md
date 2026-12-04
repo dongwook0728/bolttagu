@@ -54,7 +54,7 @@
 - **갤럭시 (크롬)**: 주소창 오른쪽 **⋮** → **홈 화면에 추가** (또는 **앱 설치**) → **설치**
 - **아이폰 (사파리)**: 아래쪽 **공유 버튼(□↑)** → **홈 화면에 추가** → **추가**
 
-> 처음 한 번은 와이파이에서 열어 주세요. 이때 AI 파일(약 19MB)을 폰에 저장해 둡니다.
+> 처음 한 번은 와이파이에서 열어 주세요. 이때 AI 파일(약 35MB)을 폰에 저장해 둡니다.
 > 아이폰은 사파리와 홈 화면 앱이 저장 공간을 따로 써서, 홈 화면 앱도 와이파이에서 한 번 열어야 합니다.
 
 안드로이드에서 설치하면 갤러리의 **공유** 목록에 볼따구가 생겨서, 사진을 보다가 바로 볼따구로 보낼 수 있습니다.
@@ -107,6 +107,7 @@ Google **MediaPipe Face Landmarker**가 얼굴마다 점 478개를 찾습니다.
 - **입의 지연**: 볼마다 '입이 느끼는 이동량'을 따로 두고, 이것이 별도 스프링으로 볼을 뒤따라갑니다. 입 주변에서만 이 늦은 값을 써서 입이 한 박자 늦게 움직입니다.
 - **고정**: 눈·눈썹·코는 다각형으로 감싸 움직이지 않게 하고, 그쪽으로 '다가가는' 움직임은 더 일찍부터 줄입니다(옆으로 미끄러지는 건 허용).
   - **귀**는 얼굴 층에서 오려 내고 배경 층에 붙잡아 둬서, 볼은 끝까지 늘어나고 귀는 제자리에서 늘어난 볼 뒤로 숨습니다.
+  - **목**은 세 번째 AI(여러 부위 구분)로 '몸 피부'를 찾아 얼굴 층에서 빼고, 그 근처 배경 층은 볼을 따라 밖으로 나가지 않게 합니다. 볼을 늘리면 턱이 목 위를 미끄러져 나가고 목은 제자리에 남습니다(아래 6번).
   - **턱**은 오려 내지 않고 '안쪽으로 들어가는' 움직임만 뺍니다. 찌부해도 턱이 V자로 좁아지지 않고, 늘리면 턱선이 볼을 따라와 한 곡선으로 이어집니다. 턱끝은 입술이 두툼해지는 움직임에 밀려 내려가지 않게 합니다.
 - **입체감**: 정점마다 높이(손가락 자국은 오목, 부푼 볼은 볼록)를 정해 위에서 비추는 빛으로 아주 옅게 음영을 줍니다.
 
@@ -122,6 +123,13 @@ Google **MediaPipe Face Landmarker**가 얼굴마다 점 478개를 찾습니다.
 | ① 배경 | 얼굴 쪽으로 '끌려 들어오는' 움직임만 받음 → 빈틈만 채우고 나머지는 가만히 |
 | ② 얼굴 | 얼굴 윤곽으로 오려 낸 사진. 변형을 그대로 받아 가만히 있는 배경 위로 덮임 |
 | ③ 머리카락 | 두 번째 AI(머리카락 구분)로 오려 낸 머리카락. 볼이 얼굴 안팎으로 움직인 만큼만 따라감 |
+
+얼굴 윤곽 점은 턱 밑에서 실제 턱선보다 조금 아래(목)를 지나서, 그대로 오리면 볼을 늘릴 때 턱 밑 목 살이 같이 끌려갔습니다.
+그래서 세 번째 AI(`body-segmenter.js`, 사진을 배경·머리카락·몸 피부·얼굴 피부·옷·기타로 나누는 모델)로 **목(몸 피부)** 을 찾아
+얼굴 층에서 빼고, 목 근처 배경 층은 볼을 따라 밖으로 나가지 않게 했습니다. 얼굴마다 주변만 잘라서(기울어진 얼굴은 똑바로 세워서) 넣어 경계를 정확하게 찾습니다.
+이 AI는 **웹 워커**(`body-worker.js`, 화면과 따로 도는 백그라운드 일꾼)에서 돌려서, 계산하는 동안에도 화면이 멈추지 않습니다.
+끝나기 전(얼굴을 찾은 뒤 1~2초)에 볼을 당기면 예전처럼 목이 조금 따라올 뿐입니다.
+귀는 이 AI가 얼굴 피부로 봐서 구분이 안 되므로, 얼굴 점으로 어림한 귀 영역을 따로 처리합니다(4번).
 
 ### 7. 저장 — `capture.js`
 화면에 보이는 크기가 아니라 **사진 원래 크기**로 화면 밖 버퍼에 세 층을 다시 그려 JPEG로 만듭니다.
@@ -143,9 +151,10 @@ Google **MediaPipe Face Landmarker**가 얼굴마다 점 478개를 찾습니다.
 | 기술 | 쓴 곳 | 고른 이유 |
 |---|---|---|
 | HTML · CSS · JavaScript (ES 모듈) | 전체 | 빌드 도구 없이 파일 그대로 GitHub Pages에 올릴 수 있음 |
-| [MediaPipe Tasks Vision](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) 1.2.3 | 얼굴 점 478개, 머리카락 구분 | 브라우저 안(WebAssembly)에서 폰으로도 빠름 → 사진을 서버에 보낼 필요 없음 |
+| [MediaPipe Tasks Vision](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) 1.2.3 | 얼굴 점 478개, 머리카락 구분, 목(몸 피부) 구분 | 브라우저 안(WebAssembly)에서 폰으로도 빠름 → 사진을 서버에 보낼 필요 없음 |
 | WebGL2 | 그물 변형 그리기 | 수만 개 삼각형을 GPU가 한 번에 그려 폰에서도 60fps |
 | 직접 만든 스프링 물리 | 볼·입·톡 | 라이브러리 없이 '피부 느낌'을 숫자로 세밀하게 조절 |
+| Web Worker | 목 구분 AI | 무거운 계산을 백그라운드에서 → 화면이 멈추지 않음 |
 | Pointer Events | 터치·마우스 | 한 손가락·두 손가락·톡·마우스를 한 가지 방식으로 처리 |
 | Web Share API · Canvas | 사진 저장 | 아이폰은 공유 창, 그 외는 다운로드 |
 | Service Worker · Web App Manifest | 홈 화면 앱, 오프라인, 공유로 받기 | 설치 없이 앱처럼 쓰고 인터넷 없이도 동작 |
@@ -169,6 +178,7 @@ Google **MediaPipe Face Landmarker**가 얼굴마다 점 478개를 찾습니다.
 | `js/warp-field.js` | 그물 변형 (늘리기, 찌부, 고정, 접힘 방지, 음영) |
 | `js/warp-renderer.js` | WebGL2로 3층 그리기 · 원래 크기로 저장용 그리기 |
 | `js/hair-segmenter.js` | 머리카락 구분 AI |
+| `js/body-segmenter.js`, `js/body-worker.js` | 목(몸 피부) 구분 AI — 얼굴마다 잘라 워커에 보내고 결과를 사진 크기 지도로 |
 | `js/stage.js` | 사진 배치 · 화면 ↔ 사진 좌표 변환 |
 | `js/capture.js` | 사진 저장 (공유 창 / 다운로드) |
 | `js/ui.js` | 버튼 · 안내 문구 · 알림 |
@@ -203,6 +213,6 @@ Google **MediaPipe Face Landmarker**가 얼굴마다 점 478개를 찾습니다.
 
 ## 출처 · 라이선스
 
-- **MediaPipe Tasks Vision** 라이브러리와 `face_landmarker.task`, `hair_segmenter.tflite` 모델 — © Google LLC, [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) (자세한 버전·출처는 [`vendor/mediapipe/README.md`](vendor/mediapipe/README.md))
+- **MediaPipe Tasks Vision** 라이브러리와 `face_landmarker.task`, `hair_segmenter.tflite`, `selfie_multiclass_256x256.tflite` 모델 — © Google LLC, [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) (자세한 버전·출처는 [`vendor/mediapipe/README.md`](vendor/mediapipe/README.md))
 - **주아(Jua)** 글꼴 — © Woowahan Brothers, [SIL Open Font License 1.1](https://openfontlicense.org)
 - 앱 아이콘은 주아 글꼴로 '볼'을 쓰고 가운데를 양옆으로 늘려서 `tools/make-icons.js`로 만들었습니다.

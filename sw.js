@@ -8,8 +8,9 @@
 // ■ 파일 종류별 방법
 //   · 앱 파일(html·css·js·아이콘): '인터넷 먼저'. 고친 내용이 바로 보이게 늘 새로 받고, 받은 것을 저장해 둔다.
 //     인터넷이 없거나 3.5초 안에 안 오면 저장해 둔 것을 쓴다.
-//   · AI 파일(vendor/·models/, 약 19MB): '저장본 먼저'. 바뀌지 않는 큰 파일이라 한 번 받으면 다시 안 받는다.
+//   · AI 파일(vendor/·models/, 약 35MB): '저장본 먼저'. 바뀌지 않는 큰 파일이라 한 번 받으면 다시 안 받는다.
 //     → MediaPipe 나 모델 파일을 바꿀 때는 아래 AI_CACHE 의 번호(v1)를 올려야 새 파일을 받는다.
+//       (새 파일을 AI_FILES 에 '추가'만 할 때는 안 올려도 된다 — 설치할 때 없는 파일만 받으므로)
 //   · 글꼴(Google Fonts): 쓴 글자 묶음만 저장해 두고 다음부터 저장본을 쓴다.
 //
 // ■ 공유로 받은 사진 (안드로이드: 갤러리 → 공유 → 볼따구)
@@ -41,6 +42,8 @@ const APP_FILES = [
   'js/face-detector.js',
   'js/face-rig.js',
   'js/hair-segmenter.js',
+  'js/body-segmenter.js',
+  'js/body-worker.js',
   'js/manual-picker.js',
   'js/input.js',
   'js/physics.js',
@@ -62,6 +65,7 @@ const AI_FILES = [
   'vendor/mediapipe/wasm/vision_wasm_internal.wasm',
   'models/face_landmarker.task',
   'models/hair_segmenter.tflite',
+  'models/selfie_multiclass_256x256.tflite',
 ];
 
 const NETWORK_TIMEOUT = 3500; // 앱 파일: 이 시간 안에 인터넷 응답이 없으면 저장본을 쓴다 (와이파이가 약할 때)
@@ -72,7 +76,7 @@ self.addEventListener('install', (event) => {
     (async () => {
       const app = await caches.open(APP_CACHE);
       await app.addAll(APP_FILES);
-      // AI 파일은 이미 저장돼 있으면 건너뛴다 (sw.js 를 고칠 때마다 19MB 를 다시 받지 않게)
+      // AI 파일은 이미 저장돼 있으면 건너뛴다 (sw.js 를 고칠 때마다 35MB 를 다시 받지 않게)
       const ai = await caches.open(AI_CACHE);
       for (const file of AI_FILES) {
         if (!(await ai.match(file))) await ai.add(file);
