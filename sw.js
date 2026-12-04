@@ -8,6 +8,10 @@
 // ■ 파일 종류별 방법
 //   · 앱 파일(html·css·js·아이콘): '인터넷 먼저'. 고친 내용이 바로 보이게 늘 새로 받고, 받은 것을 저장해 둔다.
 //     인터넷이 없거나 3.5초 안에 안 오면 저장해 둔 것을 쓴다.
+//     ⚠️ GitHub Pages 는 '받은 파일을 10분 동안 다시 묻지 말라'(max-age=600)고 알려 주고, 서비스 워커의 fetch 도
+//       보통은 이 규칙을 따른다 → 배포 직전에 열어 본 폰은 배포 뒤 최대 10분 동안 예전 파일을 받았다.
+//       그래서 앱 파일은 늘 cache: 'no-cache'(받기 전에 서버에 '바뀐 거 있어?'를 꼭 물어봄)로 받는다.
+//       안 바뀌었으면 서버가 '그대로야'(304)라고만 답하므로 데이터는 거의 안 든다.
 //   · AI 파일(vendor/·models/, 약 35MB): '저장본 먼저'. 바뀌지 않는 큰 파일이라 한 번 받으면 다시 안 받는다.
 //     → MediaPipe 나 모델 파일을 바꿀 때는 아래 AI_CACHE 의 번호(v1)를 올려야 새 파일을 받는다.
 //       (새 파일을 AI_FILES 에 '추가'만 할 때는 안 올려도 된다 — 설치할 때 없는 파일만 받으므로)
@@ -76,7 +80,8 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const app = await caches.open(APP_CACHE);
-      await app.addAll(APP_FILES);
+      // 브라우저에 남은 10분짜리 예전 파일이 저장되지 않게 서버에 꼭 물어보고 받는다 (위 ⚠️)
+      await app.addAll(APP_FILES.map((file) => new Request(file, { cache: 'no-cache' })));
       // AI 파일은 이미 저장돼 있으면 건너뛴다 (sw.js 를 고칠 때마다 35MB 를 다시 받지 않게)
       const ai = await caches.open(AI_CACHE);
       for (const file of AI_FILES) {
@@ -158,7 +163,8 @@ async function networkFirst(event) {
   const req = event.request;
   const cache = await caches.open(APP_CACHE);
 
-  const network = fetch(req).then((res) => {
+  // cache: 'no-cache' = 브라우저가 가진 파일이 있어도 서버에 '바뀐 거 있어?'를 꼭 물어본다 (위 ⚠️, 배포가 바로 보이게)
+  const network = fetch(req, { cache: 'no-cache' }).then((res) => {
     if (res.ok) {
       // 주소 끝의 ?debug 같은 것은 빼고 저장 (같은 파일을 여러 벌 저장하지 않게)
       event.waitUntil(cache.put(stripSearch(req.url), res.clone()));
