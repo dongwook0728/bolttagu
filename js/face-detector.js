@@ -80,6 +80,42 @@ export async function detectFaces(canvas) {
     const faces = pad === 0 ? await detectOnce(canvas) : await detectPadded(canvas, pad);
     if (faces.length > 0) return faces;
   }
+  // 그래도 없으면 '옆으로 누운 얼굴'일 수 있다 (폰을 가로로 들고 찍었는데 사진은 세로로 저장된 경우 등).
+  // 얼굴 검출기는 똑바로 선 얼굴로 배워서 90° 누운 얼굴은 못 찾는다 → 사진을 돌려서 다시 찾는다.
+  for (const turn of [1, 3, 2]) {
+    const faces = await detectRotated(canvas, turn);
+    if (faces.length > 0) return faces;
+  }
+  return [];
+}
+
+/**
+ * 사진을 시계 방향으로 turn × 90° 돌려서 찾고, 좌표를 원래 사진 기준으로 되돌린다.
+ * (얼굴 점은 원래 사진 위에서 옆으로 누운 채로 나온다 — 볼·입 방향은 face-rig 가 얼굴 점으로 정한다)
+ */
+async function detectRotated(canvas, turn) {
+  const W = canvas.width;
+  const H = canvas.height;
+  const rotated = document.createElement('canvas');
+  rotated.width = turn % 2 ? H : W;
+  rotated.height = turn % 2 ? W : H;
+  const ctx = rotated.getContext('2d');
+  const a = (turn * Math.PI) / 2;
+  ctx.translate(rotated.width / 2, rotated.height / 2);
+  ctx.rotate(a);
+  ctx.drawImage(canvas, -W / 2, -H / 2);
+
+  const cos = Math.round(Math.cos(a)); // 0, ±1 (90° 단위라 정확히)
+  const sin = Math.round(Math.sin(a));
+  const back = (p) => {
+    const u = p.x - rotated.width / 2;
+    const v = p.y - rotated.height / 2;
+    return { x: W / 2 + u * cos + v * sin, y: H / 2 - u * sin + v * cos, z: p.z };
+  };
+  for (const pad of [0, 0.35]) {
+    const faces = pad === 0 ? await detectOnce(rotated) : await detectPadded(rotated, pad);
+    if (faces.length > 0) return faces.map((points) => points.map(back));
+  }
   return [];
 }
 

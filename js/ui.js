@@ -25,14 +25,26 @@ export const els = {
   manualCancelBtn: $('manualCancelBtn'),
   manualRedoBtn: $('manualRedoBtn'),
   manualSkipBtn: $('manualSkipBtn'),
+  manualSizeBtn: $('manualSizeBtn'),
+  manualOkBtn: $('manualOkBtn'),
+  countMinusBtn: $('countMinusBtn'),
+  countPlusBtn: $('countPlusBtn'),
+  countValue: $('countValue'),
+  countOkBtn: $('countOkBtn'),
+  sizeBackBtn: $('sizeBackBtn'),
+  sizeAllRange: $('sizeAllRange'),
+  sizeOneRange: $('sizeOneRange'),
+  sizeOneRow: $('sizeOneRow'),
   guide: $('guide'),
+  guideDot: $('guideDot'),
+  guideText: $('guideText'),
   busy: $('busy'),
   busyText: $('busyText'),
   toast: $('toast'),
   touchHint: $('touchHint'),
 };
 
-/** 화면 모드 전환: 'pick'(사진 고르기) | 'play'(놀기) | 'manual'(직접 지정) */
+/** 화면 모드 전환: 'pick'(사진 고르기) | 'play'(놀기) | 'count' · 'manual' · 'size'(직접 지정의 사람 수 · 표시 찍기 · 볼 크기) */
 export function setScreen(name) {
   els.app.dataset.screen = name;
 }
@@ -47,9 +59,15 @@ export function setBusy(text) {
   if (text) els.busyText.textContent = text;
 }
 
-/** 직접 지정 모드의 안내 문구 */
-export function setGuide(text) {
-  els.guide.textContent = text;
+/**
+ * 직접 지정 모드의 안내 문구
+ * @param {string} text
+ * @param {string|null} [color] 지금 차례인 사람의 색 (여러 명일 때 문구 앞에 그 색 점)
+ */
+export function setGuide(text, color = null) {
+  els.guideText.textContent = text.replace(/ · /g, ' · '); // 가운뎃점이 줄 맨 앞에 오지 않게
+  els.guideDot.classList.toggle('on', !!color);
+  if (color) els.guideDot.style.setProperty('--dot', color);
 }
 
 let toastTimer = 0;

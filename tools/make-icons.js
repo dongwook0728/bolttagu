@@ -4,7 +4,8 @@
 // 실행:  node tools/make-icons.js   → icons/ 폴더에 PNG 파일들이 생긴다.
 //
 // ■ 그림: 동글동글한 '주아' 글꼴(앱 제목과 같은 글꼴)로 '볼' 한 글자를 쓰고,
-//   가운데(ㅗ 가로획 근처)를 가장 많이 옆으로 늘려서 볼을 양쪽에서 잡아당긴 느낌을 낸다.
+//   전체를 1.15배, 가운데(ㅗ 가로획 근처)는 최대 1.65배까지 옆으로 늘려서 볼을 양쪽에서 잡아당긴 느낌을 낸다.
+//   글자는 아이콘 높이의 78%로 크게 → 가운데 가로획은 아이콘 양옆 끝 밖까지 나간다(일부러 잘리게).
 //   아래쪽에 진한 분홍 '두께'를 깔아서 앱의 말랑한 버튼처럼 통통해 보이게 한다.
 //
 // ■ 방법: 글꼴로 글자를 그리려면 브라우저가 필요해서, PC 에 있는 엣지(또는 크롬)를 화면 없이 띄워
@@ -13,11 +14,18 @@
 //
 // ■ 만드는 파일
 //   icon-192.png, icon-512.png        : 일반 아이콘 (둥근 사각형, 모서리 투명)
-//   icon-maskable-192/512.png         : 안드로이드용. 폰이 동그라미·둥근 네모 등으로 잘라 쓰므로
-//                                       배경을 꽉 채우고 글자는 가운데 안전 영역(지름 80%) 안에 넣는다
+//   icon-maskable-192/512.png         : 안드로이드용. 폰이 둥근 네모(갤럭시) 등으로 잘라 쓰므로
+//                                       배경을 꽉 채우고 글자는 조금 작게(95%) 넣는다
 //   apple-touch-icon.png (180)        : 아이폰 홈 화면용. 투명하면 검게 나오므로 배경을 꽉 채운다
 //                                       (모서리는 아이폰이 알아서 둥글게 자른다)
 // =============================================================
+
+// 글자 모양 값 (사용자가 고른 시안 4 '가운데만 화면 밖까지 당겨짐')
+const GLYPH = {
+  base: 1.15, // 전체를 옆으로 늘리는 배율
+  peak: 0.5, // 가운데 높이에서 더 늘리는 양 (최대 1.65배)
+  height: 0.78, // 글자(두께 포함) 높이 / 아이콘 높이
+};
 
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -29,8 +37,8 @@ const OUT = path.resolve(__dirname, '..', 'icons');
 const ICONS = [
   { file: 'icon-192.png', size: 192, shape: 'rounded', scale: 1 },
   { file: 'icon-512.png', size: 512, shape: 'rounded', scale: 1 },
-  { file: 'icon-maskable-192.png', size: 192, shape: 'full', scale: 0.8 },
-  { file: 'icon-maskable-512.png', size: 512, shape: 'full', scale: 0.8 },
+  { file: 'icon-maskable-192.png', size: 192, shape: 'full', scale: 0.95 },
+  { file: 'icon-maskable-512.png', size: 512, shape: 'full', scale: 0.95 },
   { file: 'apple-touch-icon.png', size: 180, shape: 'full', scale: 1 },
 ];
 
@@ -43,7 +51,7 @@ const BROWSERS = [
 
 // ---------- 브라우저 안에서 실행되는 그림 코드 ----------
 // (이 함수는 Node 가 아니라 브라우저 페이지 안에서 돌아간다 → 캔버스·글꼴을 쓸 수 있다)
-async function drawAllInPage(icons) {
+async function drawAllInPage(icons, GLYPH) {
   // 주아 글꼴 받기 (Google Fonts, OFL 무료 글꼴)
   const link = document.createElement('link');
   link.rel = 'stylesheet';
@@ -57,10 +65,12 @@ async function drawAllInPage(icons) {
   if (!document.fonts.check('400 100px Jua', '볼')) throw new Error('주아 글꼴을 불러오지 못했어요');
 
   const S = 2048; // 크게 그린 뒤 줄여서 매끈하게
+  const GW = 2 * S; // 글자 캔버스는 가로 두 배 (많이 늘려도 안 잘리게. 아이콘 밖으로 나간 부분은 나중에 잘린다)
+  const THICK = 0.022 * S; // 아래 두께가 내려가는 양
   const canvas = (w = S, h = S) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
-  // ① '볼' 글자 (높이의 84%를 차지하게, 가운데 정렬)
-  const plain = canvas();
+  // ① '볼' 글자 (높이의 84%, 가운데 정렬)
+  const plain = canvas(GW, S);
   {
     const g = plain.getContext('2d');
     g.textAlign = 'center';
@@ -70,55 +80,65 @@ async function drawAllInPage(icons) {
     g.font = `${fontSize}px Jua`;
     m = g.measureText('볼');
     const top = (S - (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent)) / 2;
-    g.fillText('볼', S / 2, top + m.actualBoundingBoxAscent);
+    g.fillText('볼', GW / 2, top + m.actualBoundingBoxAscent);
   }
 
   // ② 양옆으로 당기기: 줄마다 늘리는 배율을 다르게.
-  //    가운데 높이(v ≈ 0.02, ㅗ 가로획)에서 1.3배, 위아래로 갈수록 1배에 가깝게 (종 모양 곡선)
+  //    배율 = base + peak × 종 모양 곡선 → 가운데 높이(v ≈ 0.02, ㅗ 가로획)에서 가장 많이, 위아래는 덜
   //    픽셀마다 '늘리기 전 어디였는지'를 거꾸로 계산해 좌우 두 픽셀 사이를 섞는다 (위아래 줄은 섞지 않아 깔끔)
-  const stretched = canvas();
+  const stretched = canvas(GW, S);
   {
-    const src = plain.getContext('2d').getImageData(0, 0, S, S).data;
-    const dst = new ImageData(S, S);
+    const src = plain.getContext('2d').getImageData(0, 0, GW, S).data;
+    const dst = new ImageData(GW, S);
     for (let y = 0; y < S; y++) {
       const v = (y + 0.5) / S - 0.5;
-      const sx = 1 + 0.3 * Math.exp(-(((v - 0.02) / 0.2) ** 2));
-      for (let x = 0; x < S; x++) {
-        const fx = S / 2 + (x + 0.5 - S / 2) / sx - 0.5;
+      const sx = GLYPH.base + GLYPH.peak * Math.exp(-(((v - 0.02) / 0.2) ** 2));
+      for (let x = 0; x < GW; x++) {
+        const fx = GW / 2 + (x + 0.5 - GW / 2) / sx - 0.5;
         const x0 = Math.floor(fx);
         const t = fx - x0;
-        const a0 = x0 >= 0 && x0 < S ? src[(y * S + x0) * 4 + 3] : 0;
-        const a1 = x0 + 1 >= 0 && x0 + 1 < S ? src[(y * S + x0 + 1) * 4 + 3] : 0;
-        dst.data[(y * S + x) * 4 + 3] = a0 + (a1 - a0) * t;
+        const a0 = x0 >= 0 && x0 < GW ? src[(y * GW + x0) * 4 + 3] : 0;
+        const a1 = x0 + 1 >= 0 && x0 + 1 < GW ? src[(y * GW + x0 + 1) * 4 + 3] : 0;
+        dst.data[(y * GW + x) * 4 + 3] = a0 + (a1 - a0) * t;
       }
     }
     stretched.getContext('2d').putImageData(dst, 0, 0);
   }
 
   // ③ 테두리 다듬기: 살짝 흐리게 한 뒤 다시 또렷하게 → 글꼴의 손글씨 같은 잔물결이 펴지고 모서리가 더 동글해진다
-  const pulled = canvas();
+  const pulled = canvas(GW, S);
+  let glyphTop = S;
+  let glyphBottom = 0;
   {
-    const blur = canvas();
+    const blur = canvas(GW, S);
     const bg = blur.getContext('2d');
     bg.filter = `blur(${S * 0.005}px)`;
     bg.drawImage(stretched, 0, 0);
-    const img = bg.getImageData(0, 0, S, S);
+    const img = bg.getImageData(0, 0, GW, S);
     const d = img.data;
     for (let i = 3; i < d.length; i += 4) {
       const t = Math.min(1, Math.max(0, (d[i] / 255 - 0.38) / 0.24));
       d[i] = 255 * t * t * (3 - 2 * t);
+      if (d[i] > 100) {
+        const y = Math.floor((i - 3) / 4 / GW);
+        if (y < glyphTop) glyphTop = y;
+        if (y > glyphBottom) glyphBottom = y;
+      }
     }
     pulled.getContext('2d').putImageData(img, 0, 0);
   }
+  // 글자 높이(두께 포함)와 세로 가운데 → 아이콘 높이에 맞춰 크기를 정할 때 쓴다
+  const glyphHeight = glyphBottom + THICK - glyphTop;
+  const glyphMid = (glyphTop + glyphBottom + THICK) / 2;
 
   // 글자 모양에 색 입히기
   const tinted = (fill) => {
-    const c = canvas();
+    const c = canvas(GW, S);
     const g = c.getContext('2d');
     g.drawImage(pulled, 0, 0);
     g.globalCompositeOperation = 'source-in';
     g.fillStyle = fill;
-    g.fillRect(0, 0, S, S);
+    g.fillRect(0, 0, GW, S);
     return c;
   };
   const thick = tinted('#e8608c'); // 아래쪽 두께 (진한 분홍)
@@ -150,11 +170,12 @@ async function drawAllInPage(icons) {
     glow.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = glow;
     g.fillRect(0, 0, S, S);
-    // 글자: 두께(아래로 2.2% 내려서) → 본체
+    // 글자: 높이가 아이콘의 GLYPH.height(× scale)가 되게, 가운데에 → 두께(아래로 내려서) → 본체
+    const k = ((GLYPH.height * S) / glyphHeight) * scale;
     g.translate(S / 2, S / 2);
-    g.scale(scale, scale);
-    g.translate(-S / 2, -S / 2);
-    g.drawImage(thick, 0, S * 0.022);
+    g.scale(k, k);
+    g.translate(-GW / 2, -glyphMid);
+    g.drawImage(thick, 0, THICK);
     g.drawImage(body, 0, 0);
     g.restore();
 
@@ -215,7 +236,7 @@ async function main() {
         else if (msg.result.exceptionDetails) reject(new Error(msg.result.exceptionDetails.exception?.description || '그리기 실패'));
         else resolve(msg.result.result.value);
       });
-      const expression = `(${drawAllInPage.toString()})(${JSON.stringify(ICONS)})`;
+      const expression = `(${drawAllInPage.toString()})(${JSON.stringify(ICONS)}, ${JSON.stringify(GLYPH)})`;
       ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
     });
     ws.close();

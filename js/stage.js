@@ -35,7 +35,9 @@ export class Stage {
     this.overlayCanvas = overlayCanvas;
     this.renderer = renderer;
     this.photo = null; // 현재 사진(canvas)
-    this.scene = { faces: [], manualPoints: [], showDots: true };
+    // manualPoints: 직접 지정 표시 [{x, y, label, color, selected}]
+    // sizePreview: 볼 크기를 가늠하는 분홍 원 { circles: [{x, y, r}], alpha } (크기 슬라이더를 움직일 때)
+    this.scene = { faces: [], manualPoints: [], sizePreview: null, showDots: true };
 
     // 배치 정보: 사진 1px 이 화면에서 scale 배, 사진 왼쪽 위가 화면의 (offsetX, offsetY)
     this.view = { scale: 1, offsetX: 0, offsetY: 0, cssW: 0, cssH: 0, dpr: 1 };
@@ -122,11 +124,15 @@ export class Stage {
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offsetX, dpr * offsetY);
     const px = 1 / scale; // 화면 1px 이 사진에서는 몇 px 인지
 
-    const { faces, manualPoints, showDots } = this.scene;
+    const { faces, manualPoints, sizePreview, showDots } = this.scene;
     if (showDots) {
       faces.forEach((rig, i) => drawRig(ctx, rig, px, faces.length > 1 ? i + 1 : null));
     }
+    // 크기 원: 칠은 표시 밑에, 테두리는 표시 위에 (볼이 아주 작아 원이 '볼' 동그라미보다 작아져도 테두리는 보이게)
+    const preview = sizePreview && sizePreview.alpha > 0 ? sizePreview : null;
+    if (preview) drawSizePreview(ctx, preview, px, 'fill');
     drawManualPoints(ctx, manualPoints, px);
+    if (preview) drawSizePreview(ctx, preview, px, 'line');
   }
 }
 
@@ -195,19 +201,50 @@ function drawRig(ctx, rig, px, number) {
   }
 }
 
-/** 직접 지정 모드에서 찍은 점: '볼'·'입' 이름표가 적힌 분홍 동그라미 */
+/**
+ * 직접 지정 표시: '볼'·'입' 이름표가 적힌 동그라미. 테두리는 사람마다 다른 색.
+ * 크기 조절 화면에서 고른 볼은 그 색으로 꽉 채우고 바깥에 고리를 하나 더 둘러서 구분한다.
+ */
 function drawManualPoints(ctx, points, px) {
   points.forEach((p) => {
+    const color = p.color || COLORS.manual;
+    if (p.selected) {
+      circle(ctx, p.x, p.y, 25 * px);
+      ctx.lineWidth = 3 * px;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
     circle(ctx, p.x, p.y, 18 * px);
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = p.selected ? color : '#fff';
     ctx.fill();
-    ctx.lineWidth = 3 * px;
-    ctx.strokeStyle = COLORS.manual;
+    ctx.lineWidth = 3.5 * px;
+    ctx.strokeStyle = p.selected ? '#fff' : color;
     ctx.stroke();
-    ctx.fillStyle = COLORS.label;
+    ctx.fillStyle = p.selected ? '#fff' : COLORS.label;
     ctx.font = `800 ${14 * px}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(p.label, p.x, p.y + 1 * px);
   });
+}
+
+/**
+ * 볼 크기를 가늠하는 반투명 분홍 원 (슬라이더를 움직이는 동안 보이고, 손을 떼면 서서히 사라진다)
+ * @param {'fill'|'line'} part 칠(표시 밑) 또는 테두리(표시 위)
+ */
+function drawSizePreview(ctx, { circles, alpha }, px, part) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  for (const c of circles) {
+    circle(ctx, c.x, c.y, c.r);
+    if (part === 'fill') {
+      ctx.fillStyle = 'rgba(255, 168, 196, 0.4)'; // 어두운 머리카락·옷 위에서도 분홍으로 보이게 조금 밝은 분홍
+      ctx.fill();
+    } else {
+      ctx.lineWidth = 2.5 * px;
+      ctx.strokeStyle = 'rgba(255, 128, 168, 0.95)';
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }

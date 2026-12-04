@@ -207,10 +207,26 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   box-shadow: 0 6px 16px rgba(255, 143, 177, 0.2);
   font-size: 17px;
   text-align: center;
+  text-wrap: balance;
+  word-break: keep-all; /* 한글을 단어 중간('있어/요')에서 자르지 않게 */
   display: none;
   pointer-events: none;
 }
-.app[data-screen="manual"] .guide { display: block; }
+.app[data-screen="count"] .guide,
+.app[data-screen="manual"] .guide,
+.app[data-screen="size"] .guide { display: block; }
+/* 여러 명을 지정할 때: 지금 차례인 사람의 색 점 */
+.guide-dot {
+  display: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 6px 2px 0;
+  border-radius: 50%;
+  border: 3px solid var(--dot, var(--pink-deep));
+  background: #fff;
+  vertical-align: middle;
+}
+.guide-dot.on { display: inline-block; }
 
 /* 처리 중(사진 여는 중, 얼굴 찾는 중): 복숭아가 통통 */
 .busy {
@@ -257,15 +273,21 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
 
-/* 볼 느낌 조절 슬라이더 두 줄: 말랑함(분홍) · 늘어남(민트) — 놀기 화면에서만 */
-.softbar {
+/* 볼 느낌 조절 슬라이더 두 줄: 말랑함(분홍) · 늘어남(민트) — 놀기 화면에서만
+   직접 지정의 볼 크기 슬라이더 두 줄(.sizebar): 전체(분홍) · 고른 볼(민트) — 크기 화면에서만 */
+.softbar,
+.sizebar {
   touch-action: none; /* 아래 .dock 과 같은 이유 */
   display: none;
   padding: 4px 8px 0;
   font-size: 14px;
   color: var(--ink-soft);
 }
-.app[data-screen="play"] .softbar { display: block; }
+.app[data-screen="play"] .softbar,
+.app[data-screen="size"] .sizebar { display: block; }
+.sizebar .soft-title { width: 3.9em; }
+/* 고른 볼이 없을 때: 흐리게 (볼 표시를 눌러 고르면 켜진다) */
+.softrow.disabled { opacity: 0.4; }
 .softrow {
   --track: var(--pink);
   --thumb: var(--pink-deep);
@@ -283,7 +305,8 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
 .softrow + .softrow { margin-top: -8px; }
 .soft-title { width: 3.3em; color: var(--ink); }
 .soft-end { width: 2.1em; text-align: center; }
-.softbar input {
+.softbar input,
+.sizebar input {
   -webkit-appearance: none;
   appearance: none;
   flex: 1;
@@ -294,18 +317,21 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   cursor: pointer;
 }
 /* 막대: 연한 색, 가운데(기본값)에 얇은 표시선 */
-.softbar input::-webkit-slider-runnable-track {
+.softbar input::-webkit-slider-runnable-track,
+.sizebar input::-webkit-slider-runnable-track {
   height: 10px;
   border-radius: 99px;
   background: linear-gradient(var(--thumb), var(--thumb)) center / 2px 100% no-repeat, var(--track);
 }
-.softbar input::-moz-range-track {
+.softbar input::-moz-range-track,
+.sizebar input::-moz-range-track {
   height: 10px;
   border-radius: 99px;
   background: linear-gradient(var(--thumb), var(--thumb)) center / 2px 100% no-repeat, var(--track);
 }
 /* 손잡이: 진한 색 동그라미 */
-.softbar input::-webkit-slider-thumb {
+.softbar input::-webkit-slider-thumb,
+.sizebar input::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 28px;
   height: 28px;
@@ -315,7 +341,8 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   background: var(--thumb);
   box-shadow: 0 2px 8px var(--thumb-glow);
 }
-.softbar input::-moz-range-thumb {
+.softbar input::-moz-range-thumb,
+.sizebar input::-moz-range-thumb {
   width: 20px;
   height: 20px;
   border: 4px solid #fff;
@@ -332,10 +359,13 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   gap: 8px;
   padding: 8px 0 max(14px, env(safe-area-inset-bottom));
 }
-.dock .btn { display: none; }
+.dock > * { display: none; }
 .app[data-screen="pick"] .dock [data-show~="pick"],
 .app[data-screen="play"] .dock [data-show~="play"],
-.app[data-screen="manual"] .dock [data-show~="manual"] { display: block; }
+.app[data-screen="count"] .dock [data-show~="count"],
+.app[data-screen="manual"] .dock [data-show~="manual"],
+.app[data-screen="size"] .dock [data-show~="size"] { display: block; }
+.app[data-screen="count"] .dock .stepper { display: flex; }
 /* 지금 필요 없는 버튼 숨김 (예: 개발용 '점 보이기', 아직 못 누르는 '한쪽 볼만').
    위의 '보이기' 규칙보다 우선하도록 선택자를 더 구체적으로 쓴다 */
 .app[data-screen] .dock .btn.off { display: none; }
@@ -368,6 +398,34 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
 .btn.mint { --bg: var(--mint); --shade: var(--mint-shade); }
 .btn.lavender { --bg: var(--lavender); --shade: var(--lavender-shade); }
 .btn.primary { --bg: var(--pink-deep); --shade: #e86d93; color: #fff; font-size: 19px; }
+/* 직접 지정 — 사람 수 고르기: [−  2명  +] (하얀 알약 안에 분홍 동그라미 버튼 두 개) */
+.stepper {
+  flex: 1.7;
+  min-width: 0;
+  min-height: 54px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 5px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 4px 0 var(--pink), 0 8px 16px rgba(255, 143, 177, 0.16);
+}
+.step-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--pink);
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.35s var(--boing);
+}
+.step-btn:active { transition-duration: 0.06s; transform: scale(0.88); }
+.step-btn:disabled { opacity: 0.35; }
+.step-value { flex: 1; min-width: 0; text-align: center; font-size: 20px; white-space: nowrap; }
+
 /* 첫 화면: [🖼️ 사진 고르기] 를 더 넓게, 옆에 [📷 카메라] */
 #pickBtn { flex: 1.6; }
 #cameraBtn { font-size: 18px; }

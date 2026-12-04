@@ -3,13 +3,15 @@
 // -------------------------------------------------------------
 // 볼 옆 머리카락까지 같이 휘면 '공간이 휘는' 것처럼 부자연스럽다.
 // 그래서 머리카락이 어디인지 AI로 찾아서, 머리카락만 맨 위에 따로 그린다(warp-renderer.js).
-// 얼굴 위에 얹힌 머리카락은 피부와 똑같이 움직이고, 그 바깥 머리카락은 볼이 얼굴 안팎으로 움직인
-// 만큼만 따라간다(볼이 밀면 밀려나고, 찌부하면 같이 들어옴). 위아래로 미끄러지는 움직임은 따라가지 않아서
+// 얼굴 위에 얹힌 머리카락은 피부와 똑같이 움직이고, 그 바깥 머리카락은 볼이 바깥으로 밀 때만
+// 밀려난다(찌부할 때는 제자리). 위아래로 미끄러지는 움직임은 따라가지 않아서
 // 볼을 올리고 내릴 때 머리카락이 공간째 휘지 않는다. (계산은 warp-field.js 의 apply)
 // (완전히 고정하면 볼이 머리카락 밑에서 튀어나와 각진 모서리가 생기거나, 머리카락 테두리가 밝은 선으로 보였다)
+// 머리카락이 얹힌 곳은 움직임을 넓게 펴서 써서(warp-field.js 의 smoothHair) 머리카락이 꺾이지 않고 완만하게 휜다.
 //
-// 결과는 사진과 같은 비율의 '머리카락 투명도 지도'(0 = 머리카락 아님, 255 = 머리카락).
-// 얼굴 안쪽(볼·입 주변)은 AI가 눈썹·그림자를 머리카락으로 착각하는 일이 있어서 0으로 지운다.
+// 결과는 사진과 같은 비율의 '머리카락 투명도 지도'(0 = 머리카락 아님, 255 = 머리카락) 두 장.
+//   · data : 머리카락 층용. 살색이 섞인 가장자리는 빼고 확실한 머리카락만. 얼굴 안쪽(볼·입 주변)은 AI가 눈썹·그림자를 머리카락으로 착각하는 일이 있어서 0으로 지운다.
+//   · cover: 움직임 펴기용. 지우지 않은 그대로 (얼굴 위로 깊이 내려온 머리카락까지 펴야 해서. 착각해도 조금 펴질 뿐)
 // =============================================================
 
 import { FilesetResolver, ImageSegmenter } from '../vendor/mediapipe/vision_bundle.mjs';
@@ -53,7 +55,7 @@ async function create() {
  * 사진에서 머리카락 투명도 지도를 만든다.
  * @param {HTMLCanvasElement} photo
  * @param {Array} faces 얼굴 리그 목록 (얼굴 안쪽을 지우는 데 사용)
- * @returns {Promise<{width:number, height:number, data:Uint8Array}>}
+ * @returns {Promise<{width:number, height:number, data:Uint8Array, cover:Uint8Array}>}
  */
 export async function segmentHair(photo, faces) {
   const segmenter = await prepare();
@@ -66,18 +68,28 @@ export async function segmentHair(photo, faces) {
   const h = mask.height;
   const prob = mask.getAsFloat32Array();
 
-  // 확률 → 투명도. 0.35 이하는 투명, 0.65 이상은 불투명, 그 사이는 부드럽게
+  // 확률 → 투명도 (lo 이하는 투명, hi 이상은 불투명, 그 사이는 부드럽게)
+  //   · 머리카락 층(data): 0.6 ~ 0.9 로 '확실한 머리카락'만. 머리카락 가장자리(확률 0.35~0.6쯤)에는 살색이 섞여 있어서,
+  //     볼을 늘려 머리카락 층이 바깥으로 밀려나면 그 살색 테두리가 어두운 머리카락 위에 밝은 선으로 떠서
+  //     늘어난 볼 아래에 줄이 하나 더 생긴 것처럼(층이 진 것처럼) 보였다.
+  //     가장자리를 빼도 가만히 있을 땐 밑의 배경 층에 같은 그림이 있어서 똑같이 보인다.
+  //   · 움직임 펴기(cover): 0.35 ~ 0.65 그대로 (가장자리 바로 옆까지 펴야 머리카락 끝이 꺾이지 않는다)
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const img = ctx.createImageData(w, h);
+  const cover = new Uint8Array(w * h); // 얼굴 안쪽을 지우기 전 지도
+  const ramp = (p, lo, hi) => {
+    const t = Math.min(1, Math.max(0, (p - lo) / (hi - lo)));
+    return Math.round(t * t * (3 - 2 * t) * 255);
+  };
   for (let i = 0; i < w * h; i++) {
-    const t = Math.min(1, Math.max(0, (prob[i] - 0.35) / 0.3));
     img.data[i * 4] = 255;
     img.data[i * 4 + 1] = 255;
     img.data[i * 4 + 2] = 255;
-    img.data[i * 4 + 3] = Math.round(t * t * (3 - 2 * t) * 255);
+    img.data[i * 4 + 3] = ramp(prob[i], 0.6, 0.9);
+    cover[i] = ramp(prob[i], 0.35, 0.65);
   }
   ctx.putImageData(img, 0, 0);
   for (const m of masks) m.close(); // GPU·메모리 정리
@@ -107,5 +119,5 @@ export async function segmentHair(photo, faces) {
   const rgba = ctx.getImageData(0, 0, w, h).data;
   const data = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) data[i] = rgba[i * 4 + 3];
-  return { width: w, height: h, data };
+  return { width: w, height: h, data, cover };
 }

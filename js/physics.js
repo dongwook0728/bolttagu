@@ -347,7 +347,9 @@ export class SkinPhysics {
     this.handles = [];
     faces.forEach((rig, faceIndex) => {
       const fw = rig.faceWidth;
-      const radius = fw * 0.42; // 변형 반경: 얼굴 폭의 42% (넓을수록 볼 전체가 퍼지며 늘어남)
+      // 변형 반경: 얼굴 폭의 42% (넓을수록 볼 전체가 퍼지며 늘어남).
+      //   직접 지정한 얼굴은 볼마다 크기를 따로 정할 수 있어서 리그에 적힌 값을 쓴다 (face-rig.js 의 warpRadius)
+      const radiusOf = (side) => (rig.warpRadius ? rig.warpRadius[side] : fw * 0.42);
       // 얼굴의 '가로' 방향 (화면 왼쪽 → 오른쪽). 얼굴이 기울어도 그 방향을 따른다
       const axis = normalize(rig.mouthRight.x - rig.mouthLeft.x, rig.mouthRight.y - rig.mouthLeft.y);
       for (const side of ['left', 'right']) {
@@ -357,7 +359,7 @@ export class SkinPhysics {
         const edgeDist = cheekToEdge(rig, rest, outward);
         const h = new CheekHandle({
           rest,
-          radius,
+          radius: radiusOf(side),
           outward,
           gather: rig.mouthCenter,
           edgeDist,

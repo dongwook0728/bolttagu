@@ -65,7 +65,14 @@ export function rigFromLandmarks(lm) {
   let cornerB = pt(lm[LM.mouthCornerL]);
 
   // 화면 기준 왼쪽/오른쪽으로 정리 (셀카 좌우반전 사진이어도 헷갈리지 않게)
-  if (cornerA.x > cornerB.x) {
+  //   기준: 입꼬리 A → B 방향을 90° 돌린 '얼굴 위쪽' (ay, −ax) 이 눈 쪽을 향하게.
+  //   똑바른 얼굴에서는 'A 가 화면 왼쪽'과 같고, 옆으로 누운 얼굴에서도 위아래가 뒤집히지 않는다
+  //   (warp-field·physics 는 이 순서로 얼굴의 위쪽·바깥쪽을 정한다)
+  const eyes = average([lm[LM.eyeOuterR], lm[LM.eyeOuterL]]);
+  const mid = average([cornerA, cornerB]);
+  const ax = cornerB.x - cornerA.x;
+  const ay = cornerB.y - cornerA.y;
+  if (ay * (eyes.x - mid.x) - ax * (eyes.y - mid.y) < 0) {
     [cheekA, cheekB] = [cheekB, cheekA];
     [cornerA, cornerB] = [cornerB, cornerA];
   }
@@ -96,36 +103,73 @@ export function rigFromLandmarks(lm) {
   };
 }
 
+/** 볼 크기(직접 지정 화면의 분홍 원 반지름) = 얼굴 폭 × 이 값. 볼을 잡는 반경(cheekRadius)과 같다 */
+export const CHEEK_SIZE = 0.2;
+/** 볼 변형 반경 = 얼굴 폭 × 이 값 (physics.js). 볼 크기 대비로는 0.42 / 0.2 = 2.1배 */
+export const WARP_RADIUS = 0.42;
+
+/**
+ * 직접 지정한 점으로 어림한 얼굴 폭 (크기 조절 전 기본값)
+ * 두 볼이 있으면 두 볼 사이 거리의 1.6배, 볼이 하나면 볼~입 거리의 3배.
+ */
+export function manualFaceWidth(cheek1, cheek2, mouth) {
+  return cheek2 ? (dist(cheek1, cheek2) || 1) * 1.6 : (dist(cheek1, mouth) || 1) * 3;
+}
+
 /**
  * 직접 지정한 점(볼 1~2개 + 입) → 리그
- * 얼굴 점이 없으므로 볼·입 사이 거리로 얼굴 크기를 어림한다.
+ * 얼굴 점이 없으므로 볼·입 사이 거리로 얼굴 크기를 어림한다(manualFaceWidth).
  * 옆모습이나 얼굴이 반만 나온 사진을 위해 볼은 하나만 있어도 된다(cheek2 = null).
+ * @param {{x,y}} cheek1
+ * @param {{x,y}|null} cheek2
+ * @param {{x,y}} mouth
+ * @param {[number, number]} [scales] 볼마다 크기 배율 (크기 조절 슬라이더, 1 = 기본). cheek1, cheek2 순서
  */
-export function rigFromManual(cheek1, cheek2, mouth) {
+export function rigFromManual(cheek1, cheek2, mouth, scales = [1, 1]) {
   let cheekLeft = null;
   let cheekRight = null;
-  let faceWidth;
+  let kLeft = 1;
+  let kRight = 1;
   let ux = 1; // 얼굴의 '가로' 방향 (얼굴이 기울어져도 그 방향을 따르도록)
   let uy = 0;
+  const autoWidth = manualFaceWidth(cheek1, cheek2, mouth);
 
   if (cheek2) {
-    [cheekLeft, cheekRight] = cheek1.x <= cheek2.x ? [cheek1, cheek2] : [cheek2, cheek1];
-    const span = dist(cheekLeft, cheekRight) || 1; // 두 볼 사이 거리
-    faceWidth = span * 1.6; // 얼굴 폭 ≈ 두 볼 중심 사이 거리의 1.6배
+    const swap = cheek1.x > cheek2.x;
+    [cheekLeft, cheekRight] = swap ? [cheek2, cheek1] : [cheek1, cheek2];
+    [kLeft, kRight] = swap ? [scales[1], scales[0]] : [scales[0], scales[1]];
+    const span = dist(cheekLeft, cheekRight) || 1;
     ux = (cheekRight.x - cheekLeft.x) / span;
     uy = (cheekRight.y - cheekLeft.y) / span;
+  } else if (cheek1.x <= mouth.x) {
+    // 볼 하나: 볼이 입보다 왼쪽이면 왼쪽 볼
+    cheekLeft = cheek1;
+    kLeft = scales[0];
   } else {
-    // 볼 하나: 볼이 입보다 왼쪽이면 왼쪽 볼. 얼굴 폭 ≈ 볼~입 거리의 3배
-    if (cheek1.x <= mouth.x) cheekLeft = cheek1;
-    else cheekRight = cheek1;
-    faceWidth = (dist(cheek1, mouth) || 1) * 3;
+    cheekRight = cheek1;
+    kRight = scales[0];
   }
 
+  // 얼굴 폭 = 기본 어림값 × 볼 크기 배율(두 볼이면 평균) → 입 폭·잡는 범위도 볼 크기를 따라간다
+  const ks = [cheekLeft && kLeft, cheekRight && kRight].filter((k) => k);
+  const faceWidth = autoWidth * (ks.reduce((a, b) => a + b, 0) / ks.length);
   const half = faceWidth * 0.16; // 입 폭의 절반
   const lipHalf = faceWidth * 0.055; // 입 높이의 절반
   const cheeks = [cheekLeft, cheekRight].filter(Boolean);
   const xs = [...cheeks.map((c) => c.x), mouth.x];
   const ys = [...cheeks.map((c) => c.y), mouth.y];
+
+  // 얼굴 층으로 따로 그릴 타원 (warp-field.js 의 silhouetteOf). 입보다 얼굴 폭의 25% 위가 얼굴 가운데쯤.
+  //   볼 크기를 작게 줄여도 찍은 볼 표시는 타원 안에 들어오도록, 가로 반지름은 '가운데 → 볼 끝(볼 크기만큼 바깥)'보다 크게
+  const ovalW = Math.max(faceWidth, autoWidth * 0.6);
+  const cx = mouth.x + uy * 0.25 * ovalW;
+  const cy = mouth.y - ux * 0.25 * ovalW;
+  let a = 0.55 * ovalW;
+  for (const [c, k] of [[cheekLeft, kLeft], [cheekRight, kRight]]) {
+    if (!c) continue;
+    const along = Math.abs((c.x - cx) * ux + (c.y - cy) * uy);
+    a = Math.max(a, along + autoWidth * CHEEK_SIZE * k);
+  }
 
   return {
     manual: true,
@@ -138,7 +182,10 @@ export function rigFromManual(cheek1, cheek2, mouth) {
     mouthBottom: { x: mouth.x - uy * lipHalf, y: mouth.y + ux * lipHalf },
     mouthCenter: { ...mouth },
     faceWidth,
-    cheekRadius: faceWidth * 0.2,
+    cheekRadius: faceWidth * CHEEK_SIZE,
+    // 볼마다 변형 반경 (크기 조절로 양쪽이 다를 수 있다. physics.js)
+    warpRadius: { left: autoWidth * WARP_RADIUS * kLeft, right: autoWidth * WARP_RADIUS * kRight },
+    oval: { cx, cy, a, b: a * (0.72 / 0.55), ux, uy },
     box: {
       x: Math.min(...xs) - faceWidth * 0.2,
       y: Math.min(...ys) - faceWidth * 0.6,

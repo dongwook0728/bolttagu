@@ -28,7 +28,8 @@
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <!-- data-screen 값에 따라 보이는 버튼·안내가 바뀐다: pick(사진 고르기) / play(놀기) / manual(직접 지정) -->
+  <!-- data-screen 값에 따라 보이는 버튼·안내가 바뀐다:
+       pick(사진 고르기) / play(놀기) / count(직접 지정 — 사람 수) / manual(직접 지정 — 표시 찍기) / size(직접 지정 — 볼 크기) -->
   <div class="app" id="app" data-screen="pick">
 
     <header class="topbar">
@@ -52,8 +53,8 @@
         <span class="touch-hint-finger">👆</span>
       </div>
 
-      <!-- 직접 지정 모드 안내 (예: "1/3 · 왼쪽 볼을 톡 눌러주세요") -->
-      <div class="guide" id="guide" role="status"></div>
+      <!-- 직접 지정 모드 안내 (예: "4/6 · 2번째 사람 · 볼을 하나 톡 눌러주세요"). 여러 명이면 앞에 그 사람의 색 점 -->
+      <div class="guide" id="guide" role="status"><span class="guide-dot" id="guideDot"></span><span id="guideText"></span></div>
 
       <!-- 처리 중 표시 -->
       <div class="busy" id="busy" role="status" aria-live="polite">
@@ -81,6 +82,22 @@
       </label>
     </div>
 
+    <!-- 직접 지정 — 볼 크기 조절 (크기 화면에서만). 둘 다 가운데 = 지금 크기 그대로 -->
+    <div class="sizebar" role="group" aria-label="볼 크기 조절">
+      <label class="softrow" for="sizeAllRange">
+        <span class="soft-title">전체</span>
+        <span class="soft-end">작게</span>
+        <input type="range" id="sizeAllRange" min="0" max="100" step="1" value="50" aria-label="모든 볼 크기" />
+        <span class="soft-end">크게</span>
+      </label>
+      <label class="softrow stretch" for="sizeOneRange" id="sizeOneRow">
+        <span class="soft-title">고른 볼</span>
+        <span class="soft-end">작게</span>
+        <input type="range" id="sizeOneRange" min="0" max="100" step="1" value="50" aria-label="고른 볼 크기" />
+        <span class="soft-end">크게</span>
+      </label>
+    </div>
+
     <!-- 한 손 엄지로 닿는 하단 버튼 영역 -->
     <nav class="dock">
       <button type="button" class="btn primary" data-show="pick" id="pickBtn"><span class="ico" aria-hidden="true">🖼️</span>사진 고르기</button>
@@ -93,9 +110,20 @@
       <button type="button" class="btn off" data-show="play" id="dotsBtn" aria-pressed="false">점 보이기</button>
       <button type="button" class="btn pink" data-show="play" id="saveBtn"><span class="ico" aria-hidden="true">📸</span>저장</button>
 
-      <button type="button" class="btn" data-show="manual" id="manualCancelBtn">취소</button>
-      <button type="button" class="btn lavender" data-show="manual" id="manualRedoBtn">↺ 다시 찍기</button>
+      <!-- 직접 지정: 사람 수 → 표시 찍기 → (볼 크기) → 확인 -->
+      <button type="button" class="btn" data-show="count manual" id="manualCancelBtn">취소</button>
+      <div class="stepper" data-show="count" role="group" aria-label="사람 수">
+        <button type="button" class="step-btn" id="countMinusBtn" aria-label="한 명 빼기">−</button>
+        <span class="step-value" id="countValue" aria-live="polite">1명</span>
+        <button type="button" class="step-btn" id="countPlusBtn" aria-label="한 명 더하기">+</button>
+      </div>
+      <button type="button" class="btn primary" data-show="count" id="countOkBtn">확인</button>
+
+      <button type="button" class="btn lavender" data-show="manual" id="manualRedoBtn">다시 찍기</button>
       <button type="button" class="btn mint off" data-show="manual" id="manualSkipBtn">한쪽 볼만 →</button>
+      <button type="button" class="btn mint off" data-show="manual" id="manualSizeBtn">크기 조절</button>
+      <button type="button" class="btn lavender" data-show="size" id="sizeBackBtn">← 뒤로</button>
+      <button type="button" class="btn primary off" data-show="manual size" id="manualOkBtn">확인</button>
     </nav>
 
     <!-- 실제 파일 선택 창. 화면에는 숨기고 위 버튼으로 연다.

@@ -13,7 +13,7 @@
 import { loadPhoto, PhotoError } from './photo-loader.js';
 import { prepareFaceDetector, detectFaces, isDetectorWarm } from './face-detector.js';
 import { rigFromLandmarks } from './face-rig.js';
-import { ManualPicker } from './manual-picker.js';
+import { ManualPicker, MAX_PEOPLE, SCALE_MIN, SCALE_MAX } from './manual-picker.js';
 import { Stage } from './stage.js';
 import { WarpRenderer } from './warp-renderer.js';
 import { WarpField } from './warp-field.js';
@@ -30,7 +30,8 @@ const { els } = ui;
 // 앱 전체 상태
 const state = {
   photo: null, // 현재 사진(canvas)
-  faces: [], // 얼굴 리그 목록 (AI가 찾은 것 + 직접 지정한 것)
+  faces: [], // 얼굴 리그 목록 (AI가 찾은 것, 또는 직접 지정한 것)
+  manualSaved: null, // 마지막으로 [확인]한 직접 지정 표시 (다시 '직접 지정'을 누르면 그대로 꺼내서 고친다)
   showDots: false, // 확인용 점 표시 여부
   loadToken: 0, // 사진을 연달아 고를 때 예전 작업 결과를 무시하기 위한 번호
 };
@@ -100,6 +101,7 @@ async function handleFile(file) {
   ui.hideTouchHint();
   state.photo = photo;
   state.faces = [];
+  state.manualSaved = null;
   picker.reset();
   if (renderer) renderer.setPhoto(photo);
   rebuildFaces();
@@ -169,10 +171,13 @@ function rebuildFaces() {
 async function updateHair() {
   const photo = state.photo;
   const faces = state.faces.slice();
+  const forField = field;
   try {
     const hair = await segmentHair(photo, faces);
     if (photo !== state.photo) return;
     renderer.setHairMask(hair);
+    // 머리카락이 얹힌 곳은 움직임을 부드럽게 (그사이 얼굴 목록이 바뀌어 그물을 새로 만들었으면 그쪽이 다시 부른다)
+    if (field === forField) field.setHairCover({ width: hair.width, height: hair.height, data: hair.cover });
     stage.drawPhoto();
   } catch (err) {
     console.warn('[머리카락] 구분 실패 — 머리카락 층 없이 진행', err);
@@ -187,11 +192,14 @@ function nextPaint() {
 // ---------------- 볼 만지기 (터치 입력 → 물리) ----------------
 
 const grabs = new Map(); // pointerId → 잡고 있는 볼 핸들
+const markDrags = new Map(); // pointerId → 직접 지정에서 끌고 있는 표시 { key, dx, dy }
 
 new PointerInput(els.stage, {
   down(id, x, y) {
     ui.hideTouchHint(); // 사진을 만지기 시작하면 안내는 바로 숨긴다
-    if (ui.getScreen() !== 'play' || !field) return false;
+    const screen = ui.getScreen();
+    if (screen === 'manual' || screen === 'size') return manualDown(id, x, y, screen);
+    if (screen !== 'play' || !field) return false;
     const p = stage.toPhoto(x, y);
     // 작은 얼굴도 잡을 수 있게 화면에서 최소 70px 거리까지는 허용
     const h = physics.pick(p, 70 / stage.view.scale);
@@ -203,22 +211,30 @@ new PointerInput(els.stage, {
     return true;
   },
   move(id, x, y) {
+    const d = markDrags.get(id);
+    if (d) {
+      moveMark(d, x, y);
+      return;
+    }
     const h = grabs.get(id);
     if (!h) return;
     h.drag(stage.toPhoto(x, y));
     requestFrame();
   },
   up(id) {
+    if (markDrags.delete(id)) return;
     const h = grabs.get(id);
     if (!h) return;
     grabs.delete(id);
     h.release();
     requestFrame();
   },
-  tap(x, y) {
+  tap(x, y, grabbed) {
     const screen = ui.getScreen();
     if (screen === 'manual') {
-      onManualTap(x, y);
+      onManualTap(grabbed);
+    } else if (screen === 'size') {
+      onSizeTap(x, y);
     } else if (screen === 'play' && field) {
       // 톡 치기: 친 자리의 볼에 눌린 자국이 생겼다가 튕긴다 (잡는 범위와 같은 기준으로 볼을 고른다)
       if (physics.poke(stage.toPhoto(x, y), 70 / stage.view.scale)) requestFrame();
@@ -254,65 +270,275 @@ function frame(now) {
 }
 
 // ---------------- 직접 지정 모드 ----------------
+// 흐름: [직접 지정] → 사람 수(count) → 표시 찍기(manual) ⇄ 볼 크기(size) → [확인]
+//   · [확인]을 눌러야 지정된다. 지정하면 AI가 찾은 얼굴·예전에 지정한 얼굴은 모두 지우고 이번 것만 남긴다
+//   · 한 번 지정한 뒤 다시 [직접 지정]을 누르면 그 표시가 그대로 나와서 조금씩 고칠 수 있다 (state.manualSaved)
+//   · 중간에 [취소]하면 아무것도 바뀌지 않는다
+
+// 표시를 손가락으로 잡을 수 있는 거리 (화면 px, 그려진 동그라미 반지름은 18)
+//   · 다 찍었거나 크기 화면: 넉넉하게 (손가락이 조금 빗나가도 잡히게)
+//   · 아직 찍는 중: 동그라미 위를 눌렀을 때만 잡는다 → 작은 얼굴에서 입을 볼 표시 바로 옆에 찍어도 볼 표시가 끌려오지 않게
+const MARK_HIT = 28;
+const MARK_HIT_PLACING = 20;
+let countDraft = 1; // 사람 수 화면에서 고르는 중인 수
 
 function startManual(message) {
   ui.hideTouchHint();
-  picker.reset();
-  ui.setScreen('manual');
-  refreshManual();
-  if (message) ui.toast(message, 3200);
-}
-
-function endManual() {
-  picker.reset();
-  refreshManual();
-  ui.setScreen('play');
-}
-
-/** 직접 지정 진행 상황을 화면에 반영 (안내 문구, 찍은 점, '한쪽 볼만' 버튼) */
-function refreshManual() {
-  ui.setGuide(picker.guideText);
-  els.manualSkipBtn.classList.toggle('off', !picker.canSkip);
-  // 찍은 점에 '볼'·'입' 이름표를 붙여서 보여준다
-  const labels = ['볼', '볼', '입'];
-  const marks = picker.points
-    .map((p, i) => (p ? { x: p.x, y: p.y, label: labels[i] } : null))
-    .filter(Boolean);
-  stage.setScene({ manualPoints: marks });
-}
-
-els.manualBtn.addEventListener('click', () => {
   physics.reset(); // 지정하는 동안 볼은 원래대로
   grabs.clear();
   requestFrame();
-  startManual();
-});
+  countDraft = state.manualSaved ? state.manualSaved.count : 1;
+  ui.setScreen('count');
+  refreshCount();
+  if (message) ui.toast(message, 3200);
+}
+
+/** 취소: 지정 중이던 것을 버리고 놀기 화면으로 (얼굴은 그대로) */
+function endManual() {
+  markDrags.clear();
+  picker.clearSelection();
+  hidePreview();
+  stage.setScene({ manualPoints: [] });
+  ui.setScreen('play');
+}
+
+/** 사람 수 화면 갱신 */
+function refreshCount() {
+  els.countValue.textContent = `${countDraft}명`;
+  els.countMinusBtn.disabled = countDraft <= 1;
+  els.countPlusBtn.disabled = countDraft >= MAX_PEOPLE;
+  ui.setGuide('사진 속 몇 명의 볼을 지정할까요?');
+  stage.setScene({ manualPoints: [] });
+}
+
+els.manualBtn.addEventListener('click', () => startManual());
 els.manualCancelBtn.addEventListener('click', endManual);
+els.countMinusBtn.addEventListener('click', () => {
+  countDraft = Math.max(1, countDraft - 1);
+  refreshCount();
+});
+els.countPlusBtn.addEventListener('click', () => {
+  countDraft = Math.min(MAX_PEOPLE, countDraft + 1);
+  refreshCount();
+});
+els.countOkBtn.addEventListener('click', () => {
+  // 예전에 지정한 게 있으면 그 표시에서 시작 (사람 수를 늘리면 새 사람은 빈 칸, 줄이면 마지막 사람부터 지워짐)
+  if (state.manualSaved) picker.copyFrom(state.manualSaved);
+  else picker.reset();
+  picker.setCount(countDraft);
+  ui.setScreen('manual');
+  refreshManual();
+});
+
+/** 표시 찍기 화면 갱신 (안내 문구, 버튼, 표시) */
+function refreshManual() {
+  const g = picker.guide;
+  ui.setGuide(g.text, g.color);
+  els.manualSkipBtn.classList.toggle('off', !picker.canSkip);
+  els.manualSizeBtn.classList.toggle('off', !picker.complete);
+  els.manualOkBtn.classList.toggle('off', !picker.complete);
+  els.manualRedoBtn.disabled = picker.isEmpty;
+  drawMarks();
+}
+
+/** 표시(와 크기 미리보기 원)만 다시 그리기 */
+function drawMarks() {
+  const sizePreview = preview.alpha > 0 ? { alpha: preview.alpha, circles: previewCircles() } : null;
+  stage.setScene({ manualPoints: picker.marks, sizePreview });
+}
+
 els.manualRedoBtn.addEventListener('click', () => {
-  picker.reset();
+  picker.clearPoints();
   refreshManual();
 });
 els.manualSkipBtn.addEventListener('click', () => {
   picker.skip();
   refreshManual();
 });
+els.manualSizeBtn.addEventListener('click', () => {
+  picker.clearSelection();
+  ui.setScreen('size');
+  refreshSize();
+});
+els.sizeBackBtn.addEventListener('click', () => {
+  picker.clearSelection();
+  hidePreview();
+  ui.setScreen('manual');
+  refreshManual();
+});
+els.manualOkBtn.addEventListener('click', confirmManual);
 
-function onManualTap(clientX, clientY) {
-  const p = stage.toPhoto(clientX, clientY);
+/** [확인]: 찍은 표시로 얼굴을 만든다. AI가 찾은 얼굴·예전에 지정한 얼굴은 지우고 이번 것만 남긴다 */
+function confirmManual() {
+  if (!picker.complete) return;
+  markDrags.clear();
+  picker.clearSelection();
+  hidePreview();
+  const saved = new ManualPicker();
+  saved.copyFrom(picker);
+  state.manualSaved = saved;
+  state.faces = picker.buildRigs();
+  rebuildFaces();
+  stage.setScene({ manualPoints: [] });
+  ui.setScreen('play');
+  const n = state.faces.length;
+  ui.toast(n > 1 ? `${n}명의 볼을 지정했어요! 잡고 당겨보세요 🍑` : '볼을 지정했어요! 잡고 당겨보세요 🍑');
+}
+
+/**
+ * 표시 찍기·크기 화면에서 손가락이 닿았을 때.
+ * 표시 위면 그 표시를 잡아서 끌 수 있게, 빈 곳이면(찍기 화면에서 아직 찍을 게 남았을 때) 새 표시를 찍고 바로 잡는다.
+ * @returns {boolean} 이 손가락으로 표시를 잡았는지
+ */
+function manualDown(id, x, y, screen) {
+  const p = stage.toPhoto(x, y);
+  const placing = screen === 'manual' && !picker.complete;
+  const key = picker.hit(p, (placing ? MARK_HIT_PLACING : MARK_HIT) / stage.view.scale);
+  if (key) {
+    const q = picker.pointOf(key);
+    markDrags.set(id, { key, dx: q.x - p.x, dy: q.y - p.y });
+    return true;
+  }
+  if (!placing) return false;
   if (!p.inside) {
     ui.toast('사진 안쪽을 눌러주세요');
-    return;
+    return false;
   }
-  const rig = picker.add(p);
-  if (!rig) {
-    refreshManual(); // 아직 점이 더 필요함 → 찍은 점 보여주고 다음 안내
-    return;
-  }
-  state.faces.push(rig);
-  rebuildFaces();
+  const placed = picker.place(p);
+  markDrags.set(id, { key: placed, dx: 0, dy: 0 });
   refreshManual();
-  ui.setScreen('play');
-  ui.toast('볼을 지정했어요! 잡고 당겨보세요 🍑');
+  return true;
+}
+
+/** 잡은 표시 끌기 (사진 밖으로는 못 나가게) */
+function moveMark(d, x, y) {
+  const p = stage.toPhoto(x, y);
+  const W = state.photo.width;
+  const H = state.photo.height;
+  picker.move(d.key, { x: Math.min(W, Math.max(0, p.x + d.dx)), y: Math.min(H, Math.max(0, p.y + d.dy)) });
+  drawMarks();
+}
+
+/** 찍기 화면에서 '톡': 표시는 손가락이 닿을 때 이미 찍었으므로, 다 찍은 뒤 빈 곳을 눌렀을 때만 안내 */
+function onManualTap(grabbed) {
+  if (!grabbed && picker.complete) ui.toast('표시를 끌어서 옮기거나 [확인]을 눌러주세요');
+}
+
+// ---------------- 직접 지정 — 볼 크기 ----------------
+// 전체 슬라이더: 모든 볼의 크기를 같은 비율로 (볼마다 따로 정한 크기 차이는 그대로)
+// 고른 볼 슬라이더: 볼 표시를 눌러 고른 볼만 (여러 개 고르면 각자 크기에서 같은 비율로)
+// 둘 다 가운데 = 1배, 양 끝 = 0.5배 · 2배. 움직이는 동안 반투명 분홍 원으로 크기를 보여주고, 손을 떼면 서서히 사라진다.
+
+const toSlider = (k) => String(Math.round(50 + 50 * Math.log2(k)));
+const fromSlider = (v) => 2 ** ((v - 50) / 50);
+const snapSlider = (input) => {
+  let v = Number(input.value);
+  if (Math.abs(v - 50) <= SLIDER_SNAP && v !== 50) {
+    v = 50;
+    input.value = '50';
+  }
+  return v;
+};
+
+let oneValue = 50; // 고른 볼 슬라이더를 움직이기 전 값
+let oneStart = null; // 고른 볼 슬라이더를 움직이기 시작할 때 고른 볼들의 배율 { key → 배율 }
+
+/** 크기 화면 갱신 (안내 문구, 슬라이더 위치, 표시) */
+function refreshSize() {
+  const one = picker.lastSelected;
+  ui.setGuide(one ? '고른 볼만 따로 조절돼요 · 다시 누르면 풀려요' : '볼 표시를 누르면 그 볼만 따로 조절돼요 (여러 개 가능)');
+  els.sizeAllRange.value = toSlider(picker.globalScale);
+  els.sizeOneRange.disabled = !one;
+  els.sizeOneRow.classList.toggle('disabled', !one);
+  oneValue = one ? Number(toSlider(picker.scaleOf(one))) : 50;
+  els.sizeOneRange.value = String(oneValue);
+  oneStart = null;
+  drawMarks();
+}
+
+/** 크기 화면에서 '톡': 볼 표시를 고르거나 고른 것을 푼다 */
+function onSizeTap(x, y) {
+  const key = picker.hit(stage.toPhoto(x, y), MARK_HIT / stage.view.scale);
+  if (!key) return;
+  if (!picker.isCheek(key)) {
+    ui.toast('입 크기는 볼 크기에 맞춰 정해져요');
+    return;
+  }
+  picker.toggleSelect(key);
+  refreshSize();
+}
+
+els.sizeAllRange.addEventListener('input', () => {
+  picker.setGlobalScale(fromSlider(snapSlider(els.sizeAllRange)));
+  showPreview(() => picker.cheekKeys);
+});
+els.sizeOneRange.addEventListener('input', () => {
+  if (!picker.selected.size) return;
+  const v = snapSlider(els.sizeOneRange);
+  if (!oneStart) oneStart = new Map([...picker.selected].map((key) => [key, picker.scaleOf(key)]));
+  // 고른 볼 중 하나라도 끝(0.5배·2배)에 닿으면 다 같이 멈춘다 → 고른 볼끼리의 크기 비율이 끝까지 그대로
+  const k0s = [...oneStart.values()];
+  const lo = Math.max(...k0s.map((k0) => SCALE_MIN / k0));
+  const hi = Math.min(...k0s.map((k0) => SCALE_MAX / k0));
+  const want = fromSlider(v) / fromSlider(oneValue);
+  const ratio = Math.min(hi, Math.max(lo, want));
+  for (const [key, k0] of oneStart) picker.setScale(key, k0 * ratio);
+  // 멈췄으면 손잡이도 그 자리에 붙잡아 둔다 (손잡이 = 마지막으로 고른 볼의 크기)
+  if (ratio !== want) els.sizeOneRange.value = toSlider(picker.scaleOf(picker.lastSelected));
+  showPreview(() => [...picker.selected]);
+});
+els.sizeOneRange.addEventListener('change', () => {
+  oneValue = Number(els.sizeOneRange.value);
+  oneStart = null;
+});
+
+// 슬라이더에 손가락을 대는 순간부터 분홍 원을 보여주고, 떼면 서서히 사라지게
+for (const [input, keys] of [
+  [els.sizeAllRange, () => picker.cheekKeys],
+  [els.sizeOneRange, () => [...picker.selected]],
+]) {
+  input.addEventListener('pointerdown', () => {
+    if (!input.disabled) showPreview(keys);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'change']) input.addEventListener(type, fadePreview);
+}
+
+// 볼 크기 미리보기 원: 어느 볼에 그릴지(keys), 진하기(alpha), 사라지는 애니메이션
+const preview = { keys: () => [], alpha: 0, raf: 0 };
+const PREVIEW_FADE = 450; // 서서히 사라지는 시간 (ms)
+
+function previewCircles() {
+  return preview.keys().map((key) => {
+    const p = picker.pointOf(key);
+    return { x: p.x, y: p.y, r: picker.sizeOf(key) };
+  });
+}
+
+function showPreview(keys) {
+  cancelAnimationFrame(preview.raf);
+  preview.raf = 0;
+  preview.keys = keys;
+  preview.alpha = 1;
+  drawMarks();
+}
+
+function fadePreview() {
+  if (preview.alpha <= 0 || preview.raf) return;
+  const from = preview.alpha;
+  const t0 = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, (now - t0) / PREVIEW_FADE);
+    preview.alpha = from * (1 - t) * (1 - t); // 처음엔 빨리, 끝에선 천천히 옅어진다
+    drawMarks();
+    preview.raf = t < 1 ? requestAnimationFrame(step) : 0;
+  };
+  preview.raf = requestAnimationFrame(step);
+}
+
+function hidePreview() {
+  cancelAnimationFrame(preview.raf);
+  preview.raf = 0;
+  preview.alpha = 0;
 }
 
 // ---------------- 볼 느낌 슬라이더 (말랑함 · 늘어남) ----------------
@@ -399,4 +625,4 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('touchstart', () => {}, { passive: true });
 
 // 개발자 확인용: 브라우저 콘솔에서 상태를 들여다볼 수 있게 (앱 동작에는 영향 없음)
-window.__bolttagu = { state, stage, physics, renderer, get field() { return field; }, handleFile };
+window.__bolttagu = { state, stage, physics, renderer, picker, get field() { return field; }, handleFile };

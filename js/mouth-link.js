@@ -22,9 +22,14 @@ export const MOUTH = {
   frequency: 2.8, // 입이 볼을 따라가는 빠르기 (Hz). 볼이 놓였을 때 돌아오는 빠르기(3.2Hz)보다 살짝 느리게
   damping: 0.85, // 감쇠비 ζ — 작을수록 입이 더 출렁인다 (0.5는 너무 출렁여서, 거의 출렁임 없이 늦게만 따라오게)
   region: 1.9, // 늦게 따라오는 '입 주변' 크기 (입 폭의 절반 대비, 가로). 세로는 이 값의 0.8배
-  follow: 0.15, // 입꼬리가 볼을 '추가로' 따라가는 비율 (늘리기 모양만으로도 이미 볼의 약 50%를 따라간다. 0.3은 입이 2배 가까이 늘어 과함)
+  follow: 0.15, // 입꼬리가 볼의 '위아래' 움직임을 추가로 따라가는 비율 (위 → 웃는 입, 아래 → 시무룩한 입)
+  followSide: 0, // 입꼬리가 볼의 '옆' 움직임을 추가로 따라가는 비율 (0.15였을 때 입이 너무 많이 늘어났다)
+  sideDamp: 0.7, // 늘리기에서 입술·입꼬리 근처의 '옆' 움직임을 줄이는 정도 (입 가운데 70% → 입꼬리 약 40% 덜 움직임)
+  //               → 끝까지 늘려도 입꼬리는 볼의 약 25%만 따라가 입 폭이 실제처럼 20~30% 정도만 늘어난다
+  sideDampX: 2.0, // 줄이는 범위 (입 폭의 절반 대비) — 가로
+  sideDampY: 1.1, //                                — 세로
   cornerRadius: 1.3, // 입꼬리를 끄는 범위 (입 폭의 절반 대비). 좁으면(0.95) 입꼬리만 꺾여 내려가/올라가 입술 선이 각졌다
-  thin: 0.35, // 입이 옆으로 늘어날 때 입술이 얇아지는 정도
+  thin: 0.25, // 입이 옆으로 늘어날 때 입술이 얇아지는 정도 (입이 덜 늘어나게 바꾸면서 0.35 → 0.25)
   smile: 0.3, // 볼을 위로 밀 때 입꼬리가 '추가로' 올라가는 비율 (위로 올리기는 턱이 안 들리게 범위를 좁혀서
   //            입꼬리까지 잘 안 닿는다 → 입꼬리만 따로 올려 웃는 입을 만든다. 0.6은 입이 V자로 너무 웃어서 줄임)
 };
@@ -91,6 +96,18 @@ export function mouthWeight(info, x, y) {
 }
 
 /**
+ * 늘리기에서 '옆' 움직임을 줄이는 정도 (0~sideDamp): 입 가운데에서 가장 크고, 입꼬리를 지나 볼 쪽으로 가며 0
+ * @param {object} info warp-field 의 faceInfo
+ */
+export function mouthSideDamp(info, x, y) {
+  const ox = x - info.mx;
+  const oy = y - info.my;
+  const a = (ox * info.ex + oy * info.ey) / (MOUTH.sideDampX * info.mh);
+  const b = (ox * info.upX + oy * info.upY) / (MOUTH.sideDampY * info.mh);
+  return MOUTH.sideDamp * bumpR(Math.hypot(a, b));
+}
+
+/**
  * 볼 → 입 연동 변형을 field 의 이동량(dispX/Y)에 더한다.
  * @param {import('./warp-field.js').WarpField} field
  * @param {object} info 얼굴 정보 (faceInfo)
@@ -132,8 +149,11 @@ export function addMouthLink(field, info, pulls) {
         const corner = side === 'left' ? info.cornerL : info.cornerR;
         const g = bumpR(Math.hypot(x0 - corner.x, y0 - corner.y) / cornerR);
         if (g === 0) continue;
-        dx += MOUTH.follow * p.x * g;
-        dy += MOUTH.follow * p.y * g;
+        // 볼 움직임을 입 기준 가로(옆)·세로(위아래)로 나눠 따로 따라간다
+        const pSide = p.x * ex + p.y * ey;
+        const pUp = p.x * upX + p.y * upY;
+        dx += (MOUTH.followSide * pSide * ex + MOUTH.follow * pUp * upX) * g;
+        dy += (MOUTH.followSide * pSide * ey + MOUTH.follow * pUp * upY) * g;
         // 위로 민 만큼 입꼬리를 더 올린다 (웃는 입). 볼은 눈 밑에 막혀 조금만 올라가도
         // 입꼬리는 손가락을 따라 더 올라간다 (rise = 제한 전 위로 민 양, 볼 최대 이동량까지만)
         const rise = Math.min(p.rise || 0, p.limit);
