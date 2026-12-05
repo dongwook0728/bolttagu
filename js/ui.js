@@ -42,7 +42,26 @@ export const els = {
   busyText: $('busyText'),
   toast: $('toast'),
   touchHint: $('touchHint'),
+  freezeBtn: $('freezeBtn'),
+  redetectBtn: $('redetectBtn'),
+  helpBtn: $('helpBtn'),
+  helpSheet: $('helpSheet'),
+  helpBackdrop: $('helpBackdrop'),
+  helpGrab: $('helpGrab'),
+  helpBody: $('helpBody'),
 };
+
+/** 고정 모드 시계 버튼 모양: 켜면 시계판이 진분홍 + 바늘 멈춤, 끄면 크림색 시계판 + 바늘이 아주 천천히 돈다 */
+export function setFreezeButton(on) {
+  els.freezeBtn.classList.toggle('on', on);
+  els.freezeBtn.setAttribute('aria-pressed', String(on));
+}
+
+/** AI 다시 찾기 화살표: 찾는 동안 빙글빙글 */
+export function setRedetecting(on) {
+  els.redetectBtn.classList.toggle('spinning', on);
+  els.redetectBtn.setAttribute('aria-busy', String(on));
+}
 
 /** 화면 모드 전환: 'pick'(사진 고르기) | 'play'(놀기) | 'count' · 'manual' · 'size'(직접 지정의 사람 수 · 표시 찍기 · 볼 크기) */
 export function setScreen(name) {
@@ -57,6 +76,11 @@ export function getScreen() {
 export function setBusy(text) {
   els.busy.classList.toggle('on', !!text);
   if (text) els.busyText.textContent = text;
+}
+
+/** 처리 중(사진 여는 중·얼굴 찾는 중) 표시가 떠 있는지 */
+export function isBusy() {
+  return els.busy.classList.contains('on');
 }
 
 /**

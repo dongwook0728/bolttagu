@@ -58,6 +58,7 @@ const APP_FILES = [
   'js/capture.js',
   'js/offline.js',
   'js/share-target.js',
+  'js/help.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-192.png',

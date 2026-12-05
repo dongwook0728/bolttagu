@@ -34,6 +34,17 @@
 
     <header class="topbar">
       <h1 class="logo">볼따구<span class="logo-peach" aria-hidden="true">🍑</span></h1>
+      <!-- AI로 얼굴 다시 찾기 (사진을 연 뒤 놀기 화면에서만). 바탕 없이 화살표 그림만, 찾는 동안 빙글빙글 -->
+      <button type="button" class="icon-btn redetect-btn" id="redetectBtn" aria-label="AI로 얼굴 다시 찾기">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path class="redo-arc" d="M25.2 18.4a9.6 9.6 0 1 1-2.9-9.6" />
+          <path class="redo-head" d="M25.7 11.75L18.55 10.84 23.79 4.8z" />
+        </svg>
+      </button>
+      <!-- 기능 안내 창 열기 -->
+      <button type="button" class="icon-btn help-btn" id="helpBtn" aria-label="사용법 보기" aria-haspopup="dialog" aria-controls="helpSheet">
+        <span class="help-btn-face" aria-hidden="true">?</span>
+      </button>
     </header>
 
     <!-- 사진이 주인공: 화면에서 남는 공간을 전부 차지한다 -->
@@ -52,6 +63,25 @@
         <span class="touch-hint-ring"></span>
         <span class="touch-hint-finger">👆</span>
       </div>
+
+      <!-- 고정 모드(시간 정지) 시계 버튼 — 사진 영역 오른쪽 아래, 놀기 화면에서만.
+           켜면 늘린 볼이 그대로 멈춰 있고(바늘도 멈춤), 다시 누르면 출렁이며 원래대로 -->
+      <button type="button" class="freeze-btn" id="freezeBtn" aria-label="고정 모드 (볼이 늘어난 채로 멈춰요)" aria-pressed="false">
+        <svg class="watch" viewBox="0 0 48 48" aria-hidden="true">
+          <circle class="watch-bow" cx="24" cy="6.6" r="3.1" />
+          <rect class="watch-crown" x="20.4" y="9.2" width="7.2" height="4.6" rx="1.8" />
+          <circle class="watch-case" cx="24" cy="28.4" r="14.4" />
+          <g class="watch-ticks">
+            <circle cx="24" cy="17.8" r="1.45" />
+            <circle cx="34.6" cy="28.4" r="1.45" />
+            <circle cx="24" cy="39" r="1.45" />
+            <circle cx="13.4" cy="28.4" r="1.45" />
+          </g>
+          <line class="watch-hand hour" x1="24" y1="28.4" x2="24" y2="21.8" />
+          <line class="watch-hand minute" x1="24" y1="28.4" x2="24" y2="19" />
+          <circle class="watch-pin" cx="24" cy="28.4" r="2.2" />
+        </svg>
+      </button>
 
       <!-- 직접 지정 모드 안내 (예: "4/6 · 2번째 사람 · 볼을 하나 톡 눌러주세요"). 여러 명이면 앞에 그 사람의 색 점 -->
       <div class="guide" id="guide" role="status"><span class="guide-dot" id="guideDot"></span><span id="guideText"></span></div>
@@ -132,6 +162,143 @@
     <input type="file" id="fileInput" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true" />
     <input type="file" id="cameraInput" accept="image/*" capture="user" class="visually-hidden" tabindex="-1" aria-hidden="true" />
   </div>
+
+  <!-- 기능 안내 창 (오른쪽 위 ? 버튼). 아래에서 살짝 튕기며 올라오고, 위쪽 바를 끌어내리거나
+       바깥(어두운 곳)을 톡 하거나 뒤로가기를 누르면 아래로 내려가 사라진다. 움직임은 js/help.js -->
+  <div class="sheet-backdrop" id="helpBackdrop"></div>
+  <section class="sheet" id="helpSheet" role="dialog" aria-modal="true" aria-labelledby="helpTitle" tabindex="-1">
+    <div class="sheet-grab" id="helpGrab">
+      <span class="sheet-bar" aria-hidden="true"></span>
+      <h2 class="sheet-title" id="helpTitle">볼따구 사용법 🍑</h2>
+    </div>
+    <div class="sheet-body" id="helpBody">
+
+      <article class="help-sec pink">
+        <h3>🖼️ 사진 열기</h3>
+        <ul>
+          <li>[사진 고르기]로 갤러리에서 골라도 되고, [카메라]로 바로 찍어도 돼요.</li>
+          <li>AI가 얼굴을 찾으면 "볼을 만져보세요"가 떠요. 여러 명이 함께 나온 사진도 한 명 한 명 다 찾아요! 👯</li>
+        </ul>
+      </article>
+
+      <article class="help-sec mint">
+        <h3>👆 볼 당기기</h3>
+        <ul>
+          <li>볼을 잡고 쭈욱 당겨 보세요! 손을 놓으면 말랑하게 돌아와요.</li>
+          <li>사진 위라면 어디를 눌러도 가장 가까운 볼이 잡혀요. 얼굴이 작아도 걱정 없어요.</li>
+          <li>위로 올리면 방긋 웃고 😊, 아래로 내리면 시무룩해져요 😔</li>
+        </ul>
+      </article>
+
+      <article class="help-sec lavender">
+        <h3>🤏 두 손가락 찌부</h3>
+        <ul>
+          <li>두 손가락으로 양 볼을 입 쪽으로 모아 보세요. 입이 쪼옥 뽀뽀 입이 돼요 💋</li>
+          <li>한쪽 볼만 밀면 입이 반대쪽으로 살짝 밀려요.</li>
+        </ul>
+      </article>
+
+      <article class="help-sec pink">
+        <h3>👉 톡 치기</h3>
+        <ul>
+          <li>사진을 톡 치면 가까운 볼이 말랑하게 눌렸다가 퐁 튕겨요.</li>
+        </ul>
+      </article>
+
+      <article class="help-sec mint">
+        <h3>
+          <svg class="help-ico watch" viewBox="0 0 48 48" aria-hidden="true">
+            <circle class="watch-bow" cx="24" cy="6.6" r="3.1" />
+            <rect class="watch-crown" x="20.4" y="9.2" width="7.2" height="4.6" rx="1.8" />
+            <circle class="watch-case" cx="24" cy="28.4" r="14.4" />
+            <line class="watch-hand" x1="24" y1="28.4" x2="19.4" y2="24.4" />
+            <line class="watch-hand" x1="24" y1="28.4" x2="29.4" y2="21.2" />
+            <circle class="watch-pin" cx="24" cy="28.4" r="2.2" />
+          </svg>
+          고정 모드 (시계)
+        </h3>
+        <ul>
+          <li>사진 오른쪽 아래 시계를 누르면 시간이 멈춰요. 시계가 분홍색이 되고 바늘도 멈춰요 ⏸</li>
+          <li>이때 볼을 늘리면 돌아가지 않고 그 모양 그대로 있어요. 여러 번 늘려서 원하는 모양을 만들어 보세요!</li>
+          <li>톡 친 자국도 쏙 들어간 채로 남아요.</li>
+          <li>시계를 다시 누르면 시간이 흘러서 출렁~ 원래대로 돌아와요.</li>
+        </ul>
+      </article>
+
+      <article class="help-sec lavender">
+        <h3>🎚️ 말랑함 · 늘어남</h3>
+        <ul>
+          <li>말랑함: '단단'으로 하면 빨리 돌아오고, '말랑'으로 하면 더 출렁출렁해요.</li>
+          <li>늘어남: '많이'로 하면 볼이 더 쭈우욱 늘어나요.</li>
+          <li>가운데가 진짜 피부 느낌이에요. 바꾼 값은 다음에 열어도 기억해요.</li>
+        </ul>
+      </article>
+
+      <article class="help-sec pink">
+        <h3>📸 저장</h3>
+        <ul>
+          <li>지금 모습을 사진으로 저장해요. 고정 모드로 모양을 멈춰 두고 누르면 편해요!</li>
+          <li>갤럭시는 갤러리의 'Download' 앨범에 들어가요.</li>
+          <li>아이폰은 공유 창이 뜨면 '이미지 저장'을 누르면 사진 앱에 들어가요.</li>
+        </ul>
+      </article>
+
+      <article class="help-sec mint">
+        <h3>🖼️ 다른 사진</h3>
+        <ul>
+          <li>다른 사진으로 바꿔서 새로 놀아요.</li>
+        </ul>
+      </article>
+
+      <article class="help-sec lavender">
+        <h3>👆 직접 지정</h3>
+        <ul>
+          <li>AI가 얼굴을 못 찾았을 때 써요. 몇 명인지 고른 다음, 사람마다 볼 → 반대쪽 볼 → 입 순서로 톡톡 눌러요.</li>
+          <li>표시는 끌어서 옮길 수 있고, [크기 조절]에서 볼 크기를 맞출 수 있어요.</li>
+          <li>[확인]을 누르면 AI가 찾은 얼굴 대신 직접 지정한 얼굴로 놀아요.</li>
+        </ul>
+      </article>
+
+      <article class="help-sec pink">
+        <h3>
+          <svg class="help-ico redo" viewBox="0 0 32 32" aria-hidden="true">
+            <path class="redo-arc" d="M25.2 18.4a9.6 9.6 0 1 1-2.9-9.6" />
+            <path class="redo-head" d="M25.7 11.75L18.55 10.84 23.79 4.8z" />
+          </svg>
+          AI 다시 찾기 (제목 옆 화살표)
+        </h3>
+        <ul>
+          <li>AI가 얼굴을 다시 찾아요. 직접 지정한 건 지워지고, AI가 찾은 얼굴로 돌아가요.</li>
+          <li>AI가 못 찾으면 직접 지정한 건 그대로 둬요. 걱정 마세요!</li>
+        </ul>
+      </article>
+
+      <article class="help-sec mint">
+        <h3>📲 홈 화면에 앱처럼 추가</h3>
+        <ul>
+          <li>갤럭시(크롬): 오른쪽 위 ⋮ 메뉴 → '홈 화면에 추가'(또는 '앱 설치')를 눌러요.</li>
+          <li>아이폰(사파리): 공유 버튼(□↑) → '홈 화면에 추가'를 눌러요.</li>
+          <li>한 번 열어 두면 인터넷이 없어도 열려요 ✈️</li>
+        </ul>
+      </article>
+
+      <article class="help-sec lavender">
+        <h3>💌 갤러리에서 바로 열기 (갤럭시)</h3>
+        <ul>
+          <li>홈 화면에 추가한 다음, 갤러리에서 사진 → 공유 → '볼따구'를 누르면 그 사진으로 바로 열려요.</li>
+          <li>아이폰은 이 기능이 없어요. [사진 고르기]로 열어 주세요.</li>
+        </ul>
+      </article>
+
+      <article class="help-sec pink">
+        <h3>🔒 사진은 폰 밖으로 안 나가요</h3>
+        <ul>
+          <li>얼굴 찾기도, 볼 늘리기도, 저장도 모두 폰 안에서 해요. 사진은 어디에도 올라가지 않으니 안심하세요 🍑</li>
+        </ul>
+      </article>
+
+    </div>
+  </section>
 
   <script type="module" src="js/main.js"></script>
 </body>

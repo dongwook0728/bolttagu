@@ -78,11 +78,11 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   overflow: hidden;
 }
 
+/* 상단: [볼따구🍑][AI 다시 찾기 화살표] ········ [?] */
 .topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 2px;
   padding: 2px 2px 10px;
 }
 .logo {
@@ -102,6 +102,43 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   color: var(--mint-ink);
   font-size: 12px;
   white-space: nowrap;
+}
+
+/* 상단의 작은 버튼들: 보이는 그림은 작아도 손가락 영역은 44px. 제목 줄 높이가 늘지 않게 위아래로 살짝 겹친다 */
+.icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -4px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 0.35s var(--boing);
+}
+.icon-btn:active { transition-duration: 0.06s; transform: scale(0.86); }
+
+/* AI 다시 찾기: 바탕 없이 분홍 화살표만 (놀기 화면에서만). 찾는 동안 빙글빙글 */
+.redetect-btn { display: none; color: var(--pink-deep); }
+.app[data-screen="play"] .redetect-btn { display: grid; }
+.redetect-btn svg { width: 30px; height: 30px; }
+.redo-arc { fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; }
+.redo-head { fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.redetect-btn.spinning svg { animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ? 버튼: 오른쪽 끝, 바탕 동그라미 없이 물음표만 */
+.help-btn { margin-left: auto; }
+.help-btn-face {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--ink);
+  font-size: 26px; /* 바탕 동그라미를 뺐더니 옆 화살표보다 작아 보여서 22 → 26 */
+  line-height: 1;
 }
 
 /* 사진 영역 */
@@ -194,6 +231,53 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   100% { transform: translateX(0) scale(1); opacity: 0.9; }
 }
 
+/* 고정 모드(시간 정지) 시계 버튼 — 사진 영역 오른쪽 아래, 놀기 화면에서만
+   바탕 동그라미 없이 회중시계 그림만 (AI 다시 찾기 화살표처럼). 손가락 영역은 52px
+   꺼짐: 크림색 시계판 + 분홍 테두리, 바늘이 아주 천천히 돈다
+   켜짐: 시계판이 진분홍으로 차고 바늘·눈금은 하양, 바늘이 그 자리에서 멈춘다 */
+.freeze-btn {
+  --watch-face: var(--cream);
+  --watch-hand: var(--ink);
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 52px;
+  height: 52px;
+  display: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pink-deep); /* 시계 테두리 색 */
+  cursor: pointer;
+  transition: transform 0.35s var(--boing);
+}
+.app[data-screen="play"] .freeze-btn { display: grid; }
+.app[data-screen] .freeze-btn.off { display: none; }
+.freeze-btn:active { transition-duration: 0.06s; transform: scale(0.86); }
+.freeze-btn.on {
+  --watch-face: var(--pink-deep);
+  --watch-hand: #fff;
+}
+.freeze-btn.on .watch-ticks { fill: #fff; }
+.freeze-btn .watch { width: 42px; height: 42px; overflow: visible; }
+.freeze-btn .watch-case, .freeze-btn .watch-ticks, .freeze-btn .watch-pin { transition: fill 0.2s; }
+.freeze-btn .watch-hand { transition: stroke 0.2s; }
+/* 회중시계 그림 (안내 창의 작은 시계도 같은 규칙) */
+.watch-bow { fill: none; stroke: currentColor; stroke-width: 2.4; }
+.watch-crown { fill: currentColor; }
+.watch-case { fill: var(--watch-face, var(--cream)); stroke: currentColor; stroke-width: 3; }
+.watch-ticks { fill: currentColor; }
+.watch-hand { stroke: var(--watch-hand, var(--ink)); stroke-linecap: round; transform-box: view-box; transform-origin: 24px 28.4px; }
+/* 분침은 60초(실제 초침 빠르기), 시침은 12분에 한 바퀴 — 눈에 거슬리지 않게 아주 천천히 */
+.watch-hand.hour { stroke-width: 2.8; animation: watch-hour 720s linear infinite; }
+.watch-hand.minute { stroke-width: 2.2; animation: watch-minute 60s linear infinite; }
+.watch-pin { fill: var(--watch-hand, var(--ink)); }
+/* 바늘은 10시 10분 모양에서 출발해 돈다. 켜지면 그 자리에서 멈춤 */
+.freeze-btn.on .watch-hand { animation-play-state: paused; }
+@keyframes watch-hour { from { transform: rotate(-60deg); } to { transform: rotate(300deg); } }
+@keyframes watch-minute { from { transform: rotate(60deg); } to { transform: rotate(420deg); } }
+
 /* 직접 지정 모드 안내 띠 */
 .guide {
   position: absolute;
@@ -267,11 +351,14 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   line-height: 1.4;
   text-align: center;
   text-wrap: balance; /* 두 줄이 되면 줄 길이를 비슷하게 */
+  word-break: keep-all; /* 한글을 단어 중간('직/접')에서 자르지 않게 */
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s, transform 0.35s var(--boing);
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
+/* 놀기 화면에선 오른쪽 아래 시계 버튼을 가리지 않게 그 위로 */
+.app[data-screen="play"] .toast { bottom: 74px; }
 
 /* 볼 느낌 조절 슬라이더 두 줄: 말랑함(분홍) · 늘어남(민트) — 놀기 화면에서만
    직접 지정의 볼 크기 슬라이더 두 줄(.sizebar): 전체(분홍) · 고른 볼(민트) — 크기 화면에서만 */
@@ -442,9 +529,118 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   .logo { font-size: 23px; }
 }
 
+/* ---- 기능 안내 창 (? 버튼) — 움직임은 js/help.js ---- */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(90, 74, 85, 0.32);
+  opacity: 0;
+  pointer-events: none;
+  touch-action: none;
+  transition: opacity 0.3s;
+}
+.sheet-backdrop.open { opacity: 1; pointer-events: auto; }
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  max-width: 720px;
+  max-height: 84vh;
+  max-height: 84dvh;
+  margin: 0 auto;
+  border-radius: 28px 28px 0 0;
+  background: #fffaf4;
+  box-shadow: 0 -8px 30px rgba(255, 143, 177, 0.28);
+  outline: none;
+  /* 닫힘: 화면 아래로 쑥 들어가 사라진다 (점점 빨라지며). 다 내려간 뒤 숨김 */
+  transform: translateY(calc(100% + 30px));
+  visibility: hidden;
+  transition: transform 0.32s cubic-bezier(0.5, 0, 0.75, 0.25), visibility 0s linear 0.32s;
+}
+/* 열림: 아래에서 올라와 아주 살짝 넘어갔다 자리 잡는다 */
+.sheet.open {
+  transform: translateY(0);
+  visibility: visible;
+  transition: transform 0.5s cubic-bezier(0.3, 1.3, 0.5, 1), visibility 0s; /* 폰 화면에서 약 20px 넘어갔다 돌아옴 */
+}
+.sheet.dragging { transition: none; } /* 끄는 동안엔 손가락에 딱 붙어서 */
+/* 살짝 튕겨 올라갈 때 창 아래 틈이 보이지 않게 같은 색을 바닥 밖까지 더 깔아 둔다 */
+.sheet::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 80px;
+  background: inherit;
+}
+/* 위쪽 바 + 제목: 여기를 잡고 끌어내리면 닫힌다 */
+.sheet-grab {
+  flex: none;
+  padding: 10px 16px 6px;
+  touch-action: none;
+  cursor: grab;
+}
+.sheet-bar {
+  display: block;
+  width: 46px;
+  height: 5px;
+  margin: 0 auto;
+  border-radius: 99px;
+  background: var(--pink-shade);
+}
+.sheet-title { margin: 10px 0 0; font-size: 22px; font-weight: normal; text-align: center; }
+/* 내용: 창보다 길면 이 안에서만 위아래로 스크롤 */
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding: 4px 16px max(22px, env(safe-area-inset-bottom));
+}
+.help-sec {
+  --line: var(--pink);
+  margin-top: 12px;
+  padding: 12px 14px 13px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 3px 0 var(--line);
+}
+.help-sec.mint { --line: var(--mint-shade); }
+.help-sec.lavender { --line: var(--lavender-shade); }
+.help-sec h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: normal;
+}
+.help-sec ul { margin: 0; padding-left: 1.1em; }
+.help-sec li {
+  font-size: 15px;
+  line-height: 1.55;
+  color: #6b5a66;
+  word-break: keep-all; /* 한글을 단어 중간에서 자르지 않게 */
+}
+.help-sec li + li { margin-top: 4px; }
+.help-ico { flex: none; width: 24px; height: 24px; overflow: visible; }
+.help-ico.watch { color: var(--pink-deep); }
+.help-ico.redo { color: var(--pink-deep); }
+
 /* 움직임을 줄이도록 설정한 폰에서는 장식 움직임을 끈다 */
 @media (prefers-reduced-motion: reduce) {
-  .logo-peach, .empty-peach, .busy-peach, .touch-hint-ring, .touch-hint-finger { animation: none; }
+  .logo-peach, .empty-peach, .busy-peach, .touch-hint-ring, .touch-hint-finger, .watch-hand { animation: none; }
+  .watch-hand.hour { transform: rotate(-60deg); } /* 바늘은 10시 10분에 멈춰 있게 */
+  .watch-hand.minute { transform: rotate(60deg); }
+  .sheet.open { transition: transform 0.25s ease-out, visibility 0s; }
 }
 
 /* =============================================================

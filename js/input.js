@@ -36,6 +36,8 @@ export class PointerInput {
 
   onDown(e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return; // 마우스는 왼쪽 버튼만
+    // 사진 영역 위에 올린 버튼(시계 = 고정 모드)을 누른 건 볼 잡기가 아니다
+    if (e.target !== this.el && e.target instanceof Element && e.target.closest('button')) return;
     const grabbed = !!this.h.down(e.pointerId, e.clientX, e.clientY);
     if (grabbed) {
       // 볼을 잡았을 때만: 손가락이 사진 영역 밖으로 나가도 계속 움직임을 받도록 붙잡기

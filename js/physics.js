@@ -23,6 +23,12 @@
 //   톡 치는 순간 z 에 속도를 한 번 주면(충격) → 재빨리 눌렸다가(z = 1) → 살짝 부풀며 튕기고(약 −0.37) → 멈춘다.
 //   빠르게 여러 번 쳐도 자국마다 따로 움직인다 (볼 하나에 최대 3개).
 //
+// ■ 고정 모드 (SkinPhysics.setFrozen) — '시간 정지'
+//   켜면 출렁이던 볼도 그 자리에서 멈추고, 그다음부터 당겼다 놓은 볼은 돌아가지 않고 그 모양 그대로 남는다.
+//   · 볼(d)은 손을 떼는 순간 그 자리에 멈춘다. 입(MouthLag)은 볼을 마저 따라온 뒤 멈춘다 → 얼굴 모양이 어색하지 않게
+//   · 톡 친 자국은 가장 깊이 눌린 순간에 멈춰서 보조개처럼 남는다
+//   · 끄면 멈춰 있던 볼·자국이 평소처럼 스프링으로 출렁이며 돌아간다 (멈췄던 시간이 다시 흐르는 느낌)
+//
 // ■ 말랑함 슬라이더 (setSoftness)
 //   0(단단) ~ 0.5(실제 피부, 기본) ~ 1(말랑). 돌아오는 빠르기(ω)·출렁임(ζ)·단단해지는 정도(β)를
 //   세 가지 기준값 사이에서 이어지게 바꾼다. 톡 자국·입 따라오기도 같은 비율로 바뀐다.
@@ -139,11 +145,13 @@ export class CheekHandle {
   }
 
   /**
-   * 손가락 위치 p 가 이 볼을 잡을 수 있으면 '가까운 정도'(0~1, 작을수록 가까움), 아니면 Infinity.
+   * 손가락 위치 p 가 이 볼에서 얼마나 가까운지 (잡는 범위 = 1, 작을수록 가까움).
    * 잡는 범위는 타원: 얼굴 바깥쪽으로 길게(볼 옆 멀리서도 잡히게), 안쪽(코·입 쪽)은 짧게.
    * @param {number} minGrab 어느 방향이든 최소 이 거리까지는 잡히게 (작은 얼굴 대비)
+   * @param {boolean} anywhere true 면 범위 밖이어도 거리를 그대로 돌려준다 (사진 어디를 눌러도 가장 가까운 볼을 잡게).
+   *                           false 면 범위 밖은 Infinity
    */
-  hitDistance(p, minGrab = 0) {
+  hitDistance(p, minGrab = 0, anywhere = false) {
     const ox = p.x - (this.rest.x + this.d.x);
     const oy = p.y - (this.rest.y + this.d.y);
     const a = ox * this.outward.x + oy * this.outward.y; // 바깥쪽(+) / 안쪽(−) 성분
@@ -151,7 +159,7 @@ export class CheekHandle {
     const ra = Math.max(a >= 0 ? this.reach.out : this.reach.in, minGrab);
     const rb = Math.max(this.reach.side, minGrab);
     const rho = Math.hypot(a / ra, b / rb);
-    return rho <= 1 ? rho : Infinity;
+    return anywhere || rho <= 1 ? rho : Infinity;
   }
 
   grab(p) {
@@ -204,8 +212,9 @@ export class CheekHandle {
   /**
    * 톡 치기: p 자리에 눌린 자국을 만든다 (볼 안쪽으로 당겨서, 볼 밖이나 코 쪽을 쳐도 볼에 생기게)
    * @param {{x:number,y:number}} p 손가락 위치 (사진 좌표)
+   * @param {boolean} frozen 고정 모드인지
    */
-  poke(p) {
+  poke(p, frozen = false) {
     const c = offsetToward(this.rest, p, Math.min(this.edgeDist * 0.8, this.radius * 0.45));
     // 충격 크기: 첫 번째로 가장 깊이 눌리는 순간 z = 1 이 되도록 정한 속도
     //   감쇠 스프링에 속도 v₀ 를 주면 최대 깊이 = (v₀/ω)·exp(−ζφ/√(1−ζ²)),  φ = atan(√(1−ζ²)/ζ)
@@ -213,31 +222,63 @@ export class CheekHandle {
     const z = POKE.damping;
     const q = Math.sqrt(1 - z * z);
     const v0 = w * Math.exp((z * Math.atan2(q, z)) / q);
-    this.pokes.push({ x: c.x, y: c.y, z: 0, v: v0 });
-    if (this.pokes.length > POKE.max) this.pokes.shift(); // 가장 오래된 자국부터 정리
+    // frozen: 고정 모드에서 멈춰 있는 자국 / released: 고정 모드에서 풀려나 튕기며 사라지는 중 (다시 멈추지 않게)
+    this.pokes.push({ x: c.x, y: c.y, z: 0, v: v0, frozen: false, released: false });
+    if (!frozen) {
+      if (this.pokes.length > POKE.max) this.pokes.shift(); // 가장 오래된 자국부터 정리
+      return;
+    }
+    // 고정 모드: 남아 있을 자국이 너무 많으면 가장 오래된 것을 풀어 준다 → 톡 튕기며 사라진다 (뚝 없어지지 않게)
+    const held = this.pokes.filter((k) => !k.released);
+    if (held.length > POKE.max) {
+      held[0].frozen = false;
+      held[0].released = true;
+    }
+    if (this.pokes.length > POKE.max * 2) this.pokes.shift(); // 아주 빠르게 연타해도 계산이 늘어나지 않게
   }
 
-  /** 1/120초만큼 시간 진행 */
-  step(dt) {
-    this.stepCheek(dt);
-    this.stepPokes(dt);
-    this.mouth.step(this.d, this.limit, dt); // 입은 볼을 한 박자 늦게 따라간다
+  /**
+   * 1/120초만큼 시간 진행
+   * @param {boolean} frozen 고정 모드인지 (손을 뗀 볼·다 눌린 자국은 그 자리에 멈춘다)
+   */
+  step(dt, frozen = false) {
+    this.stepCheek(dt, frozen);
+    this.stepPokes(dt, frozen);
+    this.mouth.step(this.d, this.limit, dt); // 입은 볼을 한 박자 늦게 따라간다 (고정 모드에서도 마저 따라온 뒤 멈춘다)
   }
 
-  stepPokes(dt) {
+  stepPokes(dt, frozen) {
     if (!this.pokes.length) return;
     const w = 2 * Math.PI * POKE.frequency;
     const k = w * w;
     const c = 2 * POKE.damping * w;
     for (const p of this.pokes) {
+      if (p.frozen) continue;
+      const before = p.v;
       p.v += (-k * p.z - c * p.v) * dt;
       p.z += p.v * dt;
+      // 고정 모드: 눌려 들어가다가(속도 +) 멈추는 순간 = 가장 깊이 눌린 순간 → 거기서 멈춘다
+      if (frozen && !p.released && before > 0 && p.v <= 0) {
+        p.v = 0;
+        p.frozen = true;
+      }
     }
-    // 다 멈춘 자국은 지운다
-    this.pokes = this.pokes.filter((p) => Math.abs(p.z) > 0.002 || Math.abs(p.v) > 0.05);
+    // 다 멈춘 자국은 지운다 (고정된 자국은 남긴다)
+    this.pokes = this.pokes.filter((p) => p.frozen || Math.abs(p.z) > 0.002 || Math.abs(p.v) > 0.05);
   }
 
-  stepCheek(dt) {
+  stepCheek(dt, frozen) {
+    if (!this.grabbed && frozen) {
+      // 고정 모드: 놓은 자리에 그대로 멈춘다 (늘어남 슬라이더를 줄였으면 새 한계 안으로만 맞춘다)
+      this.v.x = this.v.y = 0;
+      const L = this.limit * 1.05;
+      const len = Math.hypot(this.d.x, this.d.y);
+      if (len > L) {
+        this.d.x *= L / len;
+        this.d.y *= L / len;
+      }
+      return;
+    }
     if (this.grabbed) {
       // 목표(손가락)를 향해 지수적으로 빠르게 따라붙기 — 떨림 없이 부드럽고, 놓을 때 쓸 속도도 얻는다
       const a = 1 - Math.exp(-SKIN.followRate * dt);
@@ -275,14 +316,17 @@ export class CheekHandle {
     }
   }
 
-  get resting() {
+  /**
+   * 더 계산할 게 없는지 (다 멈췄으면 화면 갱신을 쉬어 배터리를 아낀다)
+   * @param {boolean} frozen 고정 모드면 '제자리(0)'가 아니어도 멈춰 있으면 쉰다
+   */
+  isResting(frozen = false) {
     return (
       !this.grabbed &&
-      this.d.x === 0 &&
-      this.d.y === 0 &&
+      (frozen || (this.d.x === 0 && this.d.y === 0)) &&
       this.v.x === 0 &&
       this.v.y === 0 &&
-      this.pokes.length === 0 &&
+      this.pokes.every((p) => p.frozen) &&
       this.mouth.settledAt(this.d)
     );
   }
@@ -340,6 +384,30 @@ export class SkinPhysics {
   constructor() {
     this.handles = [];
     this.acc = 0; // 아직 계산 안 한 남은 시간
+    this.frozen = false; // 고정 모드(시간 정지)
+  }
+
+  /**
+   * 고정 모드 켜고 끄기
+   *   · 켜기: 출렁이던 볼은 그 자리에서 멈춘다. 눌리는 중인 톡 자국은 가장 깊이 눌린 순간에, 튕겨 나오던 자국은 바로 멈춘다
+   *   · 끄기: 멈춰 있던 볼·자국이 평소처럼 스프링으로 출렁이며 돌아간다 (속도 0에서 출발)
+   */
+  setFrozen(on) {
+    this.frozen = !!on;
+    for (const h of this.handles) {
+      if (this.frozen) {
+        if (!h.grabbed) h.v = { x: 0, y: 0 };
+        for (const p of h.pokes) {
+          p.released = false;
+          if (p.v <= 0) {
+            p.v = 0;
+            p.frozen = true;
+          }
+        }
+      } else {
+        for (const p of h.pokes) p.frozen = false;
+      }
+    }
   }
 
   /** 얼굴 리그 목록으로 핸들(얼굴마다 볼 2개)을 만든다 */
@@ -377,15 +445,17 @@ export class SkinPhysics {
 
   /**
    * 손가락 위치에서 가장 가까운 '아직 안 잡힌' 볼
+   *   → 두 손가락을 모두 얼굴 한쪽에 대도, 두 번째 손가락은 남은 볼을 잡아서 양 볼 찌부가 된다
    * @param {{x:number,y:number}} p 사진 좌표
    * @param {number} minGrab 화면에서 최소 이 거리(사진 px 환산)까지는 잡히게 (작은 얼굴 대비)
+   * @param {boolean} anywhere true 면 잡는 범위 밖이어도 가장 가까운 볼 (사진 어디를 눌러도 잡히게)
    */
-  pick(p, minGrab = 0) {
+  pick(p, minGrab = 0, anywhere = false) {
     let best = null;
     let bestD = Infinity;
     for (const h of this.handles) {
       if (h.grabbed) continue;
-      const d = h.hitDistance(p, minGrab);
+      const d = h.hitDistance(p, minGrab, anywhere);
       if (d < bestD) {
         bestD = d;
         best = h;
@@ -398,23 +468,23 @@ export class SkinPhysics {
   advance(frameDt) {
     this.acc += Math.min(frameDt, MAX_FRAME);
     while (this.acc >= STEP) {
-      for (const h of this.handles) h.step(STEP);
+      for (const h of this.handles) h.step(STEP, this.frozen);
       this.acc -= STEP;
     }
   }
 
   get resting() {
-    return this.handles.every((h) => h.resting);
+    return this.handles.every((h) => h.isResting(this.frozen));
   }
 
   /**
-   * 톡 치기: 손가락 위치의 볼에 눌린 자국을 만든다
+   * 톡 치기: 손가락 위치에서 가장 가까운 볼에 눌린 자국을 만든다
    * @returns {boolean} 볼을 쳤으면 true
    */
-  poke(p, minGrab = 0) {
-    const h = this.pick(p, minGrab);
+  poke(p, minGrab = 0, anywhere = false) {
+    const h = this.pick(p, minGrab, anywhere);
     if (!h) return false;
-    h.poke(p);
+    h.poke(p, this.frozen);
     return true;
   }
 

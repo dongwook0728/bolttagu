@@ -25,9 +25,13 @@ import { findEarEdges } from './ear-edge.js';
 import { savePhoto } from './capture.js';
 import { registerOffline } from './offline.js';
 import { takeSharedPhoto } from './share-target.js';
+import { setupHelp } from './help.js';
 import * as ui from './ui.js';
 
 const { els } = ui;
+
+// 오른쪽 위 ? 버튼 → 기능 안내 창 (help.js)
+setupHelp({ button: els.helpBtn, sheet: els.helpSheet, backdrop: els.helpBackdrop, grab: els.helpGrab, body: els.helpBody });
 
 // 앱 전체 상태
 const state = {
@@ -113,9 +117,10 @@ async function handleFile(file) {
 
   // 첫 인식은 AI 파일(약 18MB) 받기 + 준비로 몇 초 걸리므로 안내를 다르게 한다
   ui.setBusy(isDetectorWarm() ? '얼굴을 찾는 중…' : '얼굴 인식 AI 준비 중…\n(처음 한 번만 오래 걸려요)');
-  await nextPaint(); // 안내 문구가 화면에 먼저 그려지도록 한 박자 쉬었다가 무거운 계산 시작
+  firstDetecting++;
   let landmarkSets;
   try {
+    await nextPaint(); // 안내 문구가 화면에 먼저 그려지도록 한 박자 쉬었다가 무거운 계산 시작
     landmarkSets = await detectFaces(photo);
   } catch (err) {
     if (isStale()) return;
@@ -123,6 +128,8 @@ async function handleFile(file) {
     ui.setBusy(null);
     startManual('AI를 불러오지 못했어요. 직접 지정해 주세요');
     return;
+  } finally {
+    firstDetecting--;
   }
   if (isStale()) return;
   ui.setBusy(null);
@@ -153,9 +160,56 @@ function showCheekHint() {
   ui.showTouchHint(offsetX + cheek.x * scale, offsetY + cheek.y * scale, right ? 1 : -1);
 }
 
+// ---------------- AI 다시 찾기 (제목 옆 화살표) ----------------
+// 지금 사진에서 AI로 얼굴을 다시 찾는다. 찾으면 직접 지정한 것(표시까지)은 지우고 AI가 찾은 얼굴로 바꾼다.
+// 못 찾으면 직접 지정한 것은 그대로 두고 알림만 → 공들여 찍은 표시를 잃지 않게.
+
+let firstDetecting = 0; // 사진을 열고 처음 찾는 중인 수 (0이 아니면 다시 찾기를 받지 않는다)
+let redetecting = false;
+const REDETECT_MIN_SPIN = 600; // 너무 빨리 끝나도 화살표가 이만큼(ms)은 돌아서 '찾았다'는 게 느껴지게
+
+ui.onPress(els.redetectBtn, redetect);
+
+async function redetect() {
+  // 사진을 여는 중이거나 처음 찾는 중이면 받지 않는다 (곧 그 결과가 나오므로)
+  if (!state.photo || redetecting || firstDetecting || ui.isBusy() || ui.getScreen() !== 'play') return;
+  redetecting = true;
+  ui.setRedetecting(true);
+  const photo = state.photo;
+  const t0 = performance.now();
+  let landmarkSets = null;
+  try {
+    landmarkSets = await detectFaces(photo);
+  } catch (err) {
+    console.error('[얼굴 인식] 다시 찾기 실패', err);
+  }
+  await new Promise((r) => setTimeout(r, Math.max(0, REDETECT_MIN_SPIN - (performance.now() - t0))));
+  redetecting = false;
+  ui.setRedetecting(false);
+  // 그사이 다른 사진을 골랐거나 직접 지정을 시작했으면 결과를 버린다
+  if (photo !== state.photo || ui.getScreen() !== 'play') return;
+  if (!landmarkSets) {
+    ui.toast('AI를 불러오지 못했어요');
+    return;
+  }
+  if (landmarkSets.length === 0) {
+    ui.toast(state.manualSaved ? 'AI가 얼굴을 못 찾았어요. 직접 지정한 건 그대로 둘게요' : 'AI가 얼굴을 못 찾았어요');
+    return;
+  }
+  grabs.clear(); // 잡고 있던 볼은 새 얼굴로 바뀌므로 놓는다
+  state.faces = landmarkSets.map(rigFromLandmarks);
+  state.manualSaved = null; // 직접 지정한 표시도 지운다 (다음 '직접 지정'은 처음부터)
+  picker.reset();
+  rebuildFaces();
+  requestFrame();
+  const who = state.faces.length === 1 ? '얼굴을' : `얼굴 ${state.faces.length}개를`;
+  ui.toast(`AI가 ${who} 다시 찾았어요! 🍑`);
+}
+
 /** 얼굴 목록이 바뀌면: 변형 그물·볼 핸들·머리카락 층·화면 표시를 새로 만든다 */
 function rebuildFaces() {
   physics.setFaces(state.faces);
+  setFreeze(false); // 새 얼굴(새 사진·직접 지정·AI 다시 찾기)은 고정 모드 꺼진 채로 시작
   if (state.photo && renderer) {
     field = new WarpField(state.photo.width, state.photo.height, state.faces);
     // 귀 앞에서 실제 볼–귀 경계를 사진에서 찾아 둔다 (얼굴 층에서 귀 조각을 빼려고). 실패해도 예전처럼 동작
@@ -230,8 +284,11 @@ new PointerInput(els.stage, {
     if (screen === 'manual' || screen === 'size') return manualDown(id, x, y, screen);
     if (screen !== 'play' || !field) return false;
     const p = stage.toPhoto(x, y);
-    // 작은 얼굴도 잡을 수 있게 화면에서 최소 70px 거리까지는 허용
-    const h = physics.pick(p, 70 / stage.view.scale);
+    // 사진 위라면 어디를 눌러도 가장 가까운 볼을 잡는다 (사진 바깥 흰 여백은 반응 없음).
+    // 볼은 손가락이 '움직인 만큼' 따라가므로 멀리서 잡아도 볼이 손가락 쪽으로 튀지 않는다.
+    // 70px: 가까운 볼을 고를 때 작은 얼굴도 볼 근처로 넉넉하게 치는 기준 (예전 잡는 범위와 같은 순서로 고르게)
+    if (!p.inside) return false;
+    const h = physics.pick(p, 70 / stage.view.scale, true);
     if (!h) return false;
     h.grab(p);
     cheekTouched = true;
@@ -265,11 +322,30 @@ new PointerInput(els.stage, {
     } else if (screen === 'size') {
       onSizeTap(x, y);
     } else if (screen === 'play' && field) {
-      // 톡 치기: 친 자리의 볼에 눌린 자국이 생겼다가 튕긴다 (잡는 범위와 같은 기준으로 볼을 고른다)
-      if (physics.poke(stage.toPhoto(x, y), 70 / stage.view.scale)) requestFrame();
+      // 톡 치기: 사진 위 어디를 쳐도 가장 가까운 볼에 (친 쪽으로) 눌린 자국이 생겼다가 튕긴다
+      const p = stage.toPhoto(x, y);
+      if (p.inside && physics.poke(p, 70 / stage.view.scale, true)) requestFrame();
     }
   },
 });
+
+// ---------------- 고정 모드 (시계 버튼) ----------------
+// 켜면 '시간 정지': 늘린 볼이 돌아가지 않고 그 모양 그대로 멈춰 있다 (여러 번 늘려서 모양 만들기, 그대로 저장하기).
+// 다시 누르면 시간이 흘러 출렁이며 원래대로. 자세한 움직임은 physics.js 의 setFrozen.
+// 볼을 한 손가락으로 잡은 채 다른 손가락으로도 누를 수 있게 onPress 사용 (ui.js 설명 참고)
+
+let frozen = false;
+
+function setFreeze(on) {
+  frozen = !!on;
+  physics.setFrozen(frozen);
+  ui.setFreezeButton(frozen);
+  requestFrame();
+}
+
+ui.onPress(els.freezeBtn, () => setFreeze(!frozen));
+// WebGL 이 없는 브라우저는 볼이 안 움직이므로 시계도 숨긴다
+els.freezeBtn.classList.toggle('off', !renderer);
 
 // ---------------- 매 프레임 갱신 ----------------
 
@@ -314,6 +390,7 @@ let countDraft = 1; // 사람 수 화면에서 고르는 중인 수
 function startManual(message) {
   ui.hideTouchHint();
   physics.reset(); // 지정하는 동안 볼은 원래대로
+  setFreeze(false);
   grabs.clear();
   requestFrame();
   countDraft = state.manualSaved ? state.manualSaved.count : 1;
