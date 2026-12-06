@@ -42,6 +42,7 @@ export const els = {
   busyText: $('busyText'),
   toast: $('toast'),
   touchHint: $('touchHint'),
+  homeBtn: $('homeBtn'),
   freezeBtn: $('freezeBtn'),
   redetectBtn: $('redetectBtn'),
   helpBtn: $('helpBtn'),
@@ -101,6 +102,12 @@ export function toast(text, ms = 2600) {
   els.toast.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => els.toast.classList.remove('on'), ms);
+}
+
+/** 떠 있는 알림을 바로 숨긴다 */
+export function hideToast() {
+  clearTimeout(toastTimer);
+  els.toast.classList.remove('on');
 }
 
 let hintTimer = 0;

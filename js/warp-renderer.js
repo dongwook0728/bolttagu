@@ -159,6 +159,19 @@ export class WarpRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 
+  /** 사진을 닫는다 (첫 화면으로 돌아갈 때). GPU 에 올려 둔 사진도 1×1 로 바꿔 메모리를 비운다 */
+  clearPhoto() {
+    this.photo = null;
+    this.field = null;
+    this.hair = null;
+    this.faceMask = null;
+    this.indexCount = 0;
+    if (this.lost) return;
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  }
+
   /** 그물(정점·삼각형)을 GPU에 올린다. 사진이나 얼굴 목록이 바뀔 때만 호출 */
   setField(field) {
     this.field = field;

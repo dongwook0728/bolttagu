@@ -3,7 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <!-- 모바일 폭에 맞추고, 브라우저 자체 확대를 막는다(볼을 집는 두 손가락 동작과 겹치지 않게) -->
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <!-- 화면 끝까지 쓰기(viewport-fit=cover)는 아이폰·아이패드에서만 켠다.
+       · 아이폰: 켜야 홈 화면 앱에서 노치·아래 막대 크기(safe-area)를 알려 줘서 버튼을 그만큼 띄울 수 있다.
+       · 안드로이드: 켜면 크롬(135~)이 화면 맨 아래 시스템 바(◁ ○ |||) 자리까지 그린다. 갤럭시 홈 화면 앱에서
+         '당겨서 새로고침'을 하면 그 뒤로 아래 버튼이 시스템 바에 가려진 채 돌아오지 않았다.
+         끄면 크롬이 시스템 바 위까지만 그리므로 버튼이 가려질 일이 없다.
+       화면을 그리기 전에 정해야 해서 파일로 빼지 않고 여기 바로 둔다. -->
+  <script>
+    (function () {
+      var ua = navigator.userAgent;
+      var apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); // 아이패드는 Mac 으로 나옴
+      if (apple) {
+        var meta = document.querySelector('meta[name="viewport"]');
+        meta.setAttribute('content', meta.getAttribute('content') + ', viewport-fit=cover');
+      }
+    })();
+  </script>
   <meta name="theme-color" content="#fff8ef" />
   <meta name="description" content="사진 속 볼을 손가락으로 말랑하게 늘리고 찌부하며 노는 웹앱" />
   <title>볼따구</title>
@@ -33,7 +49,10 @@
   <div class="app" id="app" data-screen="pick">
 
     <header class="topbar">
-      <h1 class="logo">볼따구<span class="logo-peach" aria-hidden="true">🍑</span></h1>
+      <!-- 제목을 누르면 사진을 닫고 첫 화면으로 (새로고침한 것처럼) -->
+      <h1 class="logo">
+        <button type="button" class="logo-btn" id="homeBtn" aria-label="볼따구 — 첫 화면으로">볼따구<span class="logo-peach" aria-hidden="true">🍑</span></button>
+      </h1>
       <!-- AI로 얼굴 다시 찾기 (사진을 연 뒤 놀기 화면에서만). 바탕 없이 화살표 그림만, 찾는 동안 빙글빙글 -->
       <button type="button" class="icon-btn redetect-btn" id="redetectBtn" aria-label="AI로 얼굴 다시 찾기">
         <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -247,6 +266,7 @@
         <h3>🖼️ 다른 사진</h3>
         <ul>
           <li>다른 사진으로 바꿔서 새로 놀아요.</li>
+          <li>맨 위 '볼따구' 글자를 누르면 사진을 닫고 첫 화면으로 돌아가요. 위에서 당겨서 새로고침해도 똑같아요.</li>
         </ul>
       </article>
 

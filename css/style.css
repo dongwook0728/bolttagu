@@ -92,6 +92,22 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   letter-spacing: -0.5px;
   white-space: nowrap;
 }
+/* 제목 버튼: 누르면 사진을 닫고 첫 화면으로. 겉모습은 그냥 제목 글자, 누르면 말랑하게 눌렸다 튕긴다.
+   손가락 영역은 44px, 제목 줄 높이가 늘지 않게 위아래로 살짝 겹친다 (.icon-btn 과 같은 방식) */
+.logo-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -4px 0;
+  padding: 0 4px 0 2px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition: transform 0.35s var(--boing);
+}
+.logo-btn:active { transition-duration: 0.06s; transform: scale(0.92); }
 .logo-peach { display: inline-block; margin-left: 2px; animation: boing 2.4s ease-in-out infinite; }
 /* "사진은 폰 밖으로 나가지 않아요" — 민트색 알약 (기기 점검 페이지 check.html 에서만 씀. 앱 첫 화면에선 뺐다) */
 .privacy {

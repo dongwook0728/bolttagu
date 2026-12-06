@@ -80,6 +80,35 @@ for (const input of [els.fileInput, els.cameraInput]) {
   });
 }
 
+// ---------------- 첫 화면으로 (제목 '볼따구' 누르기) ----------------
+// 사진을 닫고 처음 화면('사진을 골라주세요')으로 돌아간다. 새로고침한 것과 같지만, AI 를 다시 불러오지 않아 바로 된다.
+// 사진을 여는 중이거나 얼굴을 찾는 중이어도 취소하고 돌아간다 (그 결과는 버림).
+// 볼을 잡은 채 다른 손가락으로도 누를 수 있게 onPress (ui.js 설명 참고). 제목에서 당겨서 새로고침하면 누른 걸로 치지 않는다.
+
+ui.onPress(els.homeBtn, goHome);
+
+function goHome() {
+  if (ui.getScreen() === 'pick' && !ui.isBusy()) return; // 이미 첫 화면
+  state.loadToken++; // 여는 중·찾는 중이던 사진의 결과는 버린다 (handleFile 의 isStale)
+  ui.setBusy(null);
+  ui.hideTouchHint();
+  ui.hideToast();
+  grabs.clear();
+  markDrags.clear();
+  hidePreview();
+  picker.reset();
+  state.photo = null; // 머리카락·목·다시 찾기가 뒤에서 끝나도 사진이 달라졌으니 결과를 버린다
+  state.faces = [];
+  state.manualSaved = null;
+  field = null;
+  physics.setFaces([]);
+  setFreeze(false);
+  if (renderer) renderer.clearPhoto();
+  stage.setPhoto(null);
+  stage.setScene({ faces: [], manualPoints: [] });
+  ui.setScreen('pick');
+}
+
 // 갤러리에서 '공유 → 볼따구'로 열렸으면 그 사진으로 바로 시작 (안드로이드, share-target.js 참고)
 takeSharedPhoto().then((file) => {
   if (file) handleFile(file);
