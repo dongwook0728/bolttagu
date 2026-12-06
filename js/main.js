@@ -30,11 +30,6 @@ import * as ui from './ui.js';
 
 const { els } = ui;
 
-// ⚠️ 임시 진단 표시: 홈 화면 앱에서 새로고침하면 아래 버튼이 가려지는 원인 찾기 (diag.js, 원인 찾으면 지움)
-if (matchMedia('(display-mode: standalone)').matches || new URLSearchParams(location.search).has('diag')) {
-  import('./diag.js').catch((err) => console.warn('[진단] 불러오기 실패', err));
-}
-
 // 오른쪽 위 ? 버튼 → 기능 안내 창 (help.js)
 setupHelp({ button: els.helpBtn, sheet: els.helpSheet, backdrop: els.helpBackdrop, grab: els.helpGrab, body: els.helpBody });
 
