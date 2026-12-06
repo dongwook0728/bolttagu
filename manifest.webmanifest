@@ -8,8 +8,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#fff8ef",
-  "theme_color": "#fff8ef",
+  "background_color": "#fff5f8",
+  "theme_color": "#fff5f8",
   "categories": ["entertainment", "photo"],
   "share_target": {
     "action": "share-target",

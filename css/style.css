@@ -10,7 +10,10 @@
   --pink: #ffd6e3;        /* 연분홍 */
   --pink-deep: #ff8fb1;   /* 강조 분홍 */
   --pink-shade: #f4a8c0;  /* 분홍 버튼 아래 그림자 */
-  --cream: #fff8ef;       /* 크림(배경) */
+  --cream: #fff8ef;       /* 크림 (시계판) */
+  /* 바탕: 아주 옅은 연분홍 한 가지, 위→아래로 거의 티 안 나게 아주 살짝 진해짐 */
+  --bg-top: #fff5f8;      /* 상태 표시줄 색(index.html theme-color, manifest)과 같게 */
+  --bg-bottom: #ffeef3;
   --mint: #d3f4e6;        /* 민트 */
   --mint-shade: #9fdcc4;
   --mint-ink: #3d8f72;    /* 민트 위 글자 */
@@ -41,14 +44,9 @@ html, body {
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
-/* 크림 바탕 + 구석구석 옅은 파스텔 물감 번짐 */
+/* 바탕: 연분홍 한 가지 + 거의 티 안 나는 위→아래 그라데이션 */
 body {
-  background:
-    radial-gradient(circle at 0% 0%, rgba(255, 214, 227, 0.75), transparent 42%),
-    radial-gradient(circle at 100% 8%, rgba(233, 226, 255, 0.7), transparent 38%),
-    radial-gradient(circle at 100% 100%, rgba(211, 244, 230, 0.75), transparent 45%),
-    var(--cream);
-  background-attachment: fixed;
+  background: linear-gradient(180deg, var(--bg-top), var(--bg-bottom)) fixed var(--bg-top);
 }
 
 button { font-family: inherit; font-weight: inherit; color: inherit; }
@@ -66,19 +64,23 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
    앱 화면 (index.html)
    ============================================================= */
 
-/* 화면 전체를 세로로 [상단 제목 | 사진 영역 | 슬라이더 | 하단 버튼] 으로 나눈다 */
+/* 화면 전체를 세로로 [상단 제목 | 사진 영역 | 슬라이더 | 하단 버튼] 으로 나눈다
+   높이는 화면 위·아래 끝에 붙여서(position: fixed + inset: 0) 정한다. 브라우저가 화면 크기를 다시 잴 때마다 같이 맞춰진다.
+   ⚠️ 예전엔 height: 100dvh 였는데, 갤럭시 홈 화면 앱에서 당겨서 새로고침하면 앱 틀이 화면보다
+   크롬 주소창 높이만큼 큰 높이(화면 870 + 56 = 926px)를 그대로 붙잡고 있어서 아래 버튼이 시스템 바(◁ ○ |||)에
+   가려졌다. 같은 때 새로 잰 100dvh 는 870 으로 맞았다 → 새로고침 순간 잘못 잰 값이 안 바뀌는 것 (2026-12-07 진단 표시로 확인) */
 .app {
+  position: fixed;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  height: 100dvh; /* 모바일 주소창 높이 변화에 맞춰지는 단위 (지원 안 하면 위 100vh 사용) */
   max-width: 720px;
-  margin: 0 auto;
+  margin: 0 auto; /* 왼쪽·오른쪽을 다 붙이고 최대 폭을 정하면 auto 여백으로 가운데 정렬된다 */
   padding: max(8px, env(safe-area-inset-top)) 12px 0;
   overflow: hidden;
 }
 
-/* 상단: [볼따구🍑][AI 다시 찾기 화살표] ········ [?] */
+/* 상단: [볼따구][AI 다시 찾기 화살표] ········ [?] */
 .topbar {
   display: flex;
   align-items: center;
@@ -108,7 +110,6 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   transition: transform 0.35s var(--boing);
 }
 .logo-btn:active { transition-duration: 0.06s; transform: scale(0.92); }
-.logo-peach { display: inline-block; margin-left: 2px; animation: boing 2.4s ease-in-out infinite; }
 /* "사진은 폰 밖으로 나가지 않아요" — 민트색 알약 (기기 점검 페이지 check.html 에서만 씀. 앱 첫 화면에선 뺐다) */
 .privacy {
   margin: 0;
@@ -190,21 +191,15 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   gap: 10px;
   width: 100%;
   border: 0;
-  background: linear-gradient(160deg, var(--pink) 0%, var(--cream) 55%, var(--mint) 100%);
+  background: linear-gradient(180deg, #fff0f4, #ffe8ef); /* 바탕보다 아주 조금만 진한 연분홍 (흰 테두리 안쪽이 구분되게) */
   cursor: pointer;
   /* 안쪽 점선 테두리: '여기에 사진을 넣는 곳' 느낌 */
   outline: 3px dashed rgba(255, 255, 255, 0.9);
   outline-offset: -16px;
 }
 .app:not([data-screen="pick"]) .empty { display: none; }
-.empty-peach { font-size: 88px; display: inline-block; animation: boing 1.8s ease-in-out infinite; }
 .empty-title { font-size: 27px; }
 .empty-sub { font-size: 15px; color: var(--ink-soft); }
-@keyframes boing {
-  0%, 100% { transform: scale(1, 1); }
-  45% { transform: scale(1.12, 0.9); }
-  60% { transform: scale(0.95, 1.06); }
-}
 
 /* 얼굴을 찾은 뒤 '여기를 당겨보세요' 손가락 안내 (볼 위에 잠깐) */
 .touch-hint {
@@ -328,7 +323,7 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
 }
 .guide-dot.on { display: inline-block; }
 
-/* 처리 중(사진 여는 중, 얼굴 찾는 중): 복숭아가 통통 */
+/* 처리 중(사진 여는 중, 얼굴 찾는 중): 사진 위에 옅은 분홍 막 + 안내 글자 */
 .busy {
   position: absolute;
   inset: 0;
@@ -337,17 +332,12 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   align-items: center;
   justify-content: center;
   gap: 12px;
-  background: rgba(255, 248, 239, 0.8);
+  background: rgba(255, 245, 248, 0.8);
   -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
 }
 .busy.on { display: flex; }
 .busy p { margin: 0; font-size: 17px; text-align: center; white-space: pre-line; line-height: 1.5; }
-.busy-peach { font-size: 56px; display: inline-block; animation: hop 0.9s var(--boing) infinite; }
-@keyframes hop {
-  0%, 100% { transform: translateY(0) scale(1.08, 0.92); }
-  50% { transform: translateY(-16px) scale(0.96, 1.04); }
-}
 
 /* 잠깐 떴다 사라지는 알림 (하얀 알약, 분홍 테두리) */
 .toast {
@@ -653,7 +643,7 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
 
 /* 움직임을 줄이도록 설정한 폰에서는 장식 움직임을 끈다 */
 @media (prefers-reduced-motion: reduce) {
-  .logo-peach, .empty-peach, .busy-peach, .touch-hint-ring, .touch-hint-finger, .watch-hand { animation: none; }
+  .touch-hint-ring, .touch-hint-finger, .watch-hand { animation: none; }
   .watch-hand.hour { transform: rotate(-60deg); } /* 바늘은 10시 10분에 멈춰 있게 */
   .watch-hand.minute { transform: rotate(60deg); }
   .sheet.open { transition: transform 0.25s ease-out, visibility 0s; }
@@ -668,7 +658,6 @@ button { font-family: inherit; font-weight: inherit; color: inherit; }
   padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
 }
 .hero { text-align: center; margin: 8px 0 20px; }
-.peach { font-size: 64px; animation: boing 1.6s ease-in-out infinite; display: inline-block; }
 .hero h1 { margin: 8px 0 4px; font-size: 26px; }
 .sub { margin: 0; color: var(--ink-soft); font-size: 15px; }
 

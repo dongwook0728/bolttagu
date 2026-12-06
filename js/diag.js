@@ -64,7 +64,7 @@ function update() {
   const env = getComputedStyle(probes.env);
   if (!first.dvh) first.dvh = h(probes.dvh);
   box.textContent = [
-    `진단 v1 · ${navType} · 크롬 ${chrome} · ${standalone ? '앱' : '브라우저'}`,
+    `진단 v2 · ${navType} · 크롬 ${chrome} · ${standalone ? '앱' : '브라우저'}`,
     `screen ${screen.width}×${screen.height} avail ${screen.availHeight} dpr ${devicePixelRatio.toFixed(2)}`,
     `inner ${innerWidth}×${innerHeight} (처음 ${first.inner}) outer ${outerHeight}`,
     `client ${document.documentElement.clientHeight}  scrollY ${r(scrollY)}`,

@@ -175,7 +175,7 @@ async function handleFile(file) {
     startManual('얼굴을 못 찾았어요. 직접 지정해 주세요');
   } else {
     const who = state.faces.length === 1 ? '얼굴을' : `얼굴 ${state.faces.length}개를`;
-    ui.toast(renderer ? `${who} 찾았어요! 볼을 만져보세요 🍑` : `${who} 찾았어요! (이 브라우저는 볼 늘리기를 지원하지 않아요)`, 3200);
+    ui.toast(renderer ? `${who} 찾았어요! 볼을 만져보세요` : `${who} 찾았어요! (이 브라우저는 볼 늘리기를 지원하지 않아요)`, 3200);
     if (renderer) showCheekHint();
   }
 }
@@ -237,7 +237,7 @@ async function redetect() {
   rebuildFaces();
   requestFrame();
   const who = state.faces.length === 1 ? '얼굴을' : `얼굴 ${state.faces.length}개를`;
-  ui.toast(`AI가 ${who} 다시 찾았어요! 🍑`);
+  ui.toast(`AI가 ${who} 다시 찾았어요!`);
 }
 
 /** 얼굴 목록이 바뀌면: 변형 그물·볼 핸들·머리카락 층·화면 표시를 새로 만든다 */
@@ -522,7 +522,7 @@ function confirmManual() {
   stage.setScene({ manualPoints: [] });
   ui.setScreen('play');
   const n = state.faces.length;
-  ui.toast(n > 1 ? `${n}명의 볼을 지정했어요! 잡고 당겨보세요 🍑` : '볼을 지정했어요! 잡고 당겨보세요 🍑');
+  ui.toast(n > 1 ? `${n}명의 볼을 지정했어요! 잡고 당겨보세요` : '볼을 지정했어요! 잡고 당겨보세요');
 }
 
 /**

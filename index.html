@@ -3,28 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <!-- 모바일 폭에 맞추고, 브라우저 자체 확대를 막는다(볼을 집는 두 손가락 동작과 겹치지 않게) -->
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <!-- 화면 끝까지 쓰기(viewport-fit=cover)는 아이폰·아이패드에서만 켠다.
-       · 아이폰: 켜야 홈 화면 앱에서 노치·아래 막대 크기(safe-area)를 알려 줘서 버튼을 그만큼 띄울 수 있다.
-       · 안드로이드: 켜면 크롬(135~)이 화면 맨 아래 시스템 바(◁ ○ |||) 자리까지 그린다. 갤럭시 홈 화면 앱에서
-         '당겨서 새로고침'을 하면 그 뒤로 아래 버튼이 시스템 바에 가려진 채 돌아오지 않았다.
-         끄면 크롬이 시스템 바 위까지만 그리므로 버튼이 가려질 일이 없다.
-       화면을 그리기 전에 정해야 해서 파일로 빼지 않고 여기 바로 둔다. -->
-  <script>
-    (function () {
-      var ua = navigator.userAgent;
-      var apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); // 아이패드는 Mac 으로 나옴
-      if (apple) {
-        var meta = document.querySelector('meta[name="viewport"]');
-        meta.setAttribute('content', meta.getAttribute('content') + ', viewport-fit=cover');
-      }
-    })();
-  </script>
-  <meta name="theme-color" content="#fff8ef" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#fff5f8" />
   <meta name="description" content="사진 속 볼을 손가락으로 말랑하게 늘리고 찌부하며 노는 웹앱" />
   <title>볼따구</title>
-  <!-- 탭 아이콘: 복숭아 그림 글자 (파일 없이) -->
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🍑%3C/text%3E%3C/svg%3E" />
+  <!-- 탭 아이콘: 홈 화면 앱 아이콘('볼')과 같은 그림 -->
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
 
   <!-- 앱처럼 설치하기('홈 화면에 추가'): 앱 이름·아이콘·전체 화면 설정은 manifest.webmanifest 에 있다 -->
   <link rel="manifest" href="manifest.webmanifest" />
@@ -51,7 +35,7 @@
     <header class="topbar">
       <!-- 제목을 누르면 사진을 닫고 첫 화면으로 (새로고침한 것처럼) -->
       <h1 class="logo">
-        <button type="button" class="logo-btn" id="homeBtn" aria-label="볼따구 — 첫 화면으로">볼따구<span class="logo-peach" aria-hidden="true">🍑</span></button>
+        <button type="button" class="logo-btn" id="homeBtn" aria-label="볼따구 — 첫 화면으로">볼따구</button>
       </h1>
       <!-- AI로 얼굴 다시 찾기 (사진을 연 뒤 놀기 화면에서만). 바탕 없이 화살표 그림만, 찾는 동안 빙글빙글 -->
       <button type="button" class="icon-btn redetect-btn" id="redetectBtn" aria-label="AI로 얼굴 다시 찾기">
@@ -69,7 +53,6 @@
     <!-- 사진이 주인공: 화면에서 남는 공간을 전부 차지한다 -->
     <main class="stage" id="stage">
       <button type="button" class="empty" id="emptyPick">
-        <span class="empty-peach" aria-hidden="true">🍑</span>
         <span class="empty-title">사진을 골라주세요</span>
         <span class="empty-sub">얼굴이 잘 보이는 사진이면 좋아요</span>
       </button>
@@ -107,7 +90,6 @@
 
       <!-- 처리 중 표시 -->
       <div class="busy" id="busy" role="status" aria-live="polite">
-        <div class="busy-peach" aria-hidden="true">🍑</div>
         <p id="busyText">잠시만요…</p>
       </div>
 
@@ -188,7 +170,7 @@
   <section class="sheet" id="helpSheet" role="dialog" aria-modal="true" aria-labelledby="helpTitle" tabindex="-1">
     <div class="sheet-grab" id="helpGrab">
       <span class="sheet-bar" aria-hidden="true"></span>
-      <h2 class="sheet-title" id="helpTitle">볼따구 사용법 🍑</h2>
+      <h2 class="sheet-title" id="helpTitle">볼따구 사용법</h2>
     </div>
     <div class="sheet-body" id="helpBody">
 
@@ -313,7 +295,7 @@
       <article class="help-sec pink">
         <h3>🔒 사진은 폰 밖으로 안 나가요</h3>
         <ul>
-          <li>얼굴 찾기도, 볼 늘리기도, 저장도 모두 폰 안에서 해요. 사진은 어디에도 올라가지 않으니 안심하세요 🍑</li>
+          <li>얼굴 찾기도, 볼 늘리기도, 저장도 모두 폰 안에서 해요. 사진은 어디에도 올라가지 않으니 안심하세요.</li>
         </ul>
       </article>
 

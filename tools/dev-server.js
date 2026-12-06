@@ -98,7 +98,7 @@ function lanAddresses() {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log('');
-  console.log('  🍑 볼따구 개발 서버가 켜졌어요!');
+  console.log('  볼따구 개발 서버가 켜졌어요!');
   console.log('');
   console.log(`  PC에서 열기  →  http://localhost:${PORT}`);
   const addrs = lanAddresses();
