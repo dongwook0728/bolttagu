@@ -2,7 +2,7 @@
 // body-worker.js — 목 구분 AI를 화면과 따로 돌리는 '웹 워커'(백그라운드 일꾼)
 // -------------------------------------------------------------
 // body-segmenter.js 가 얼굴 주변을 잘라 낸 그림을 보내면, 여러 부위 구분 모델로
-// '몸 피부일 확률'과 '배경(얼굴·머리카락·몸이 아닌 것)일 확률'을 계산해 돌려준다.
+// '몸 피부일 확률', '배경(얼굴·머리카락·몸이 아닌 것)일 확률', '얼굴 피부일 확률'을 계산해 돌려준다.
 //
 // 왜 따로 돌리나: AI를 화면(메인 스레드)에서 돌리면 계산하는 동안 화면이 멈춘다.
 //   GPU로 돌리면 처음 한 번 준비(그래픽 프로그램 만들기)에 이 PC에서 약 4초가 걸려, 얼굴을 찾자마자
@@ -18,6 +18,7 @@
 // 모델 결과 칸 번호: 0 배경, 1 머리카락, 2 몸 피부, 3 얼굴 피부, 4 옷, 5 기타(소품)
 const BACKGROUND = 0;
 const BODY_SKIN = 2;
+const FACE_SKIN = 3;
 const CLOTHES = 4;
 const OTHERS = 5;
 const WASM_DIR = new URL('../vendor/mediapipe/wasm', self.location.href).href;
@@ -47,7 +48,7 @@ async function create() {
 }
 
 // 받는 것: { id, bitmap(잘라 낸 그림) }
-// 돌려주는 것: { id, width, height, data(몸 피부일 확률), back(배경·옷·소품일 확률) } 또는 { id, error }
+// 돌려주는 것: { id, width, height, data(몸 피부일 확률), back(배경·옷·소품일 확률), face(얼굴 피부일 확률) } 또는 { id, error }
 self.onmessage = async (event) => {
   const { id, bitmap } = event.data;
   try {
@@ -63,7 +64,9 @@ self.onmessage = async (event) => {
       const clothes = masks[CLOTHES].getAsFloat32Array();
       const others = masks[OTHERS].getAsFloat32Array();
       for (let i = 0; i < back.length; i++) back[i] = Math.min(1, back[i] + clothes[i] + others[i]);
-      self.postMessage({ id, width: mask.width, height: mask.height, data, back }, [data.buffer, back.buffer]);
+      // 얼굴 피부 = 고개 돌린 사진에서 먼 쪽 볼의 실제 끝선을 찾는 데 쓴다 (contour-fix.js)
+      const face = masks[FACE_SKIN].getAsFloat32Array().slice();
+      self.postMessage({ id, width: mask.width, height: mask.height, data, back, face }, [data.buffer, back.buffer, face.buffer]);
     } finally {
       for (const m of masks) m.close(); // 메모리 정리
     }

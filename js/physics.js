@@ -477,6 +477,11 @@ export class SkinPhysics {
     return this.handles.every((h) => h.isResting(this.frozen));
   }
 
+  /** 모든 볼이 원래 자리에 가만히 있는지 (고정 모드에서 늘린 채 멈춘 볼이나 남은 톡 자국이 있으면 false) */
+  get atHome() {
+    return this.handles.every((h) => h.pokes.length === 0 && h.isResting(false));
+  }
+
   /**
    * 톡 치기: 손가락 위치에서 가장 가까운 볼에 눌린 자국을 만든다
    * @returns {boolean} 볼을 쳤으면 true

@@ -85,6 +85,15 @@ const PROTECT = [
   { points: NOSE, ...ZONE, inner: 0.005 }, // 코는 볼과 가까워서 완전 고정 범위를 좁게
 ];
 
+// 고개 돌린 얼굴의 먼 쪽 볼 끝 (contour-fix.js 가 윤곽을 실제 볼 끝선까지 옮긴 얼굴 — face.turnFix):
+//   돌린 얼굴은 먼 쪽 눈·눈썹이 윤곽 가까이 있어서, 위 고정 영역이 풀리는 범위(feather)가 볼 끝선까지 닿는다.
+//   그래서 볼을 늘리면 광대 높이 윤곽은 덜 나오고 그 아래만 나와 끝선이 꺾였다 → 윤곽 근처만 고정을 푼다 (relaxTurnedEdge).
+//   reach = 윤곽에서 안쪽으로 이만큼까지 푼다 (윤곽에서 다 풀리고 안쪽 끝에서 원래대로)
+//   keep  = 고정 영역(inner) 둘레로 이만큼은 그대로 둔다 → 눈·눈썹·코 자체는 움직이지 않는다
+//   side  = 얼굴 가운데 선(입 가운데를 지나는 세로선)에서 먼 쪽으로 이만큼에 걸쳐 서서히 (가까운 쪽 볼은 그대로)
+//   (모두 얼굴 폭 대비)
+const TURN_EDGE = { reach: 0.14, keep: 0.04, side: 0.1 };
+
 // 귀: 얼굴 윤곽선 바로 바깥에 붙어 있어서 볼을 늘릴 때 같이 끌려갔다.
 //   볼은 원래대로 다 늘어나고, 귀는 제자리에 있으면서 늘어난 볼 '뒤로' 숨게 한다.
 //     · 얼굴 층(위층): 귀 옆에서는 윤곽 바깥으로 넓힌 띠를 오려 낸다 → 귀 앞쪽이 볼에 붙어 끌려 나가지 않는다
@@ -374,6 +383,10 @@ export class WarpField {
     this.baseMask = null; // 목 빼기 전 얼굴 투명도 지도 (makeFaceMask 를 목 지도와 함께 다시 부를 때 그대로 다시 씀)
     this.earEdges = []; // 사진에서 찾은 볼–귀 경계 바깥(귀 쪽) 다각형 (setEarEdges, ear-edge.js)
     this.silhouettes = faces.map((f) => silhouetteOf(f));
+    // 고개 돌린 얼굴은 윤곽을 실제 볼 끝선까지 옮겼지만(contour-fix.js), '얼굴 안쪽 깊이'(faceDeep)는 원래 윤곽으로 잰다.
+    //   옮긴 윤곽으로 재면 먼 쪽 볼이 더 '깊은 곳'이 되어 찌부할 때 더 많이 들어가서, 세게 찌부하면
+    //   콧방울 옆이 접혔다 (접힘 방지가 전체를 0.81 로 줄였다)
+    this.deepHulls = faces.map((f) => (f.turnFix ? silhouetteOf({ ...f, landmarks: f.turnFix.base }) : null));
     this.computeFaceRegion();
 
     this.lastRects = []; // 지난 프레임에 움직인 영역(다음 프레임에 원위치시킬 곳)
@@ -394,6 +407,8 @@ export class WarpField {
     this.chinLines = [];
     const jawBandW = new Float32Array(this.count); // 턱 띠 (1 = 띠 안 → 안쪽으로 0). 흐려서 jawHold 를 만든다
     const chinBandW = new Float32Array(this.count); // 턱끝 띠. 흐려서 chinHold 를 만든다
+    // 가장 가까운 고정 영역의 '완전 고정 범위(inner)' 바깥까지 거리 (안이면 음수) — relaxTurnedEdge 가 눈·코 둘레를 남기는 데 쓴다
+    const zoneGap = new Float32Array(this.count).fill(Infinity);
 
     for (const face of faces) {
       if (!face.landmarks) continue; // 직접 지정한 얼굴은 눈 위치를 모르므로 생략
@@ -451,6 +466,7 @@ export class WarpField {
           const { inside, dist, nx, ny } = hullDistance(hull, rest[i * 2], rest[i * 2 + 1]);
           const m = smooth01((dist - inner) / feather); // 0→1 부드럽게
           if (m < mobility[i]) mobility[i] = m;
+          if (dist - inner < zoneGap[i]) zoneGap[i] = dist - inner;
           if (inside) {
             approachMob[i] = 0;
             return;
@@ -467,11 +483,49 @@ export class WarpField {
       }
     }
     normalizeField(awayX, awayY);
+    this.relaxTurnedEdge(faces, zoneGap);
 
     // 턱·턱끝 띠를 넓게 흐린 값 (얼굴마다 얼굴 폭 × JAW_SHAPE.hold 반경, 두 번).
     //   턱 띠는 볼 옆선 쪽에서 짧은 거리에 0 → 1 로 바뀌어서, 그대로 쓰면 찌부할 때 볼 테두리가 그 자리에서 계단처럼 꺾였다
     this.blurBand(jawBandW, this.jawHold, this.jawLines, JAW_SHAPE);
     this.blurBand(chinBandW, this.chinHold, this.chinLines, CHIN_SHAPE);
+  }
+
+  /**
+   * 고개 돌린 얼굴(face.turnFix)의 먼 쪽: 볼 윤곽 근처는 눈·코 고정(mobility)을 푼다 (TURN_EDGE).
+   *   윤곽에서 다 풀리고 안쪽 TURN_EDGE.reach 에서 원래대로. 눈·눈썹·코와 그 둘레(inner + keep)는 그대로 고정이다.
+   *   고정 영역 '쪽으로' 다가가는 움직임(approachMob)은 그대로 막는다 → 살이 눈·코 쪽으로 밀려 들어가 접히지 않는다
+   * @param {Float32Array} zoneGap 정점마다 가장 가까운 고정 영역의 inner 바깥까지 거리 (computeMobility 가 잰 것)
+   */
+  relaxTurnedEdge(faces, zoneGap) {
+    const { rest, mobility } = this;
+    faces.forEach((face, k) => {
+      const fix = face.turnFix;
+      if (!fix || !face.landmarks) return;
+      const info = this.faceInfo[k];
+      const fw = info.fw;
+      const sil = silhouetteOf(face); // 옮긴 윤곽 (실제 볼 끝선)
+      // 먼 쪽 = 입 가운데에서 입 가로 방향으로, 먼 쪽 귀 앞 점이 있는 쪽
+      const far = fix.base[fix.farPoint];
+      const sign = (far.x - info.mx) * info.ex + (far.y - info.my) * info.ey > 0 ? 1 : -1;
+      const reach = TURN_EDGE.reach * fw;
+      const keep = TURN_EDGE.keep * fw;
+      const sideW = TURN_EDGE.side * fw;
+      // 고정이 덜 풀린 정점(mobility < 1)은 고정 영역에서 inner + feather 안에만 있다 → 윤곽 바깥으로 그만큼만 보면 된다
+      const around = (ZONE.inner + ZONE.feather) * fw + 2 * Math.max(this.cellW, this.cellH);
+      this.forEachNear(sil, around, (i) => {
+        if (mobility[i] >= 1) return;
+        const x = rest[i * 2];
+        const y = rest[i * 2 + 1];
+        const side = ((x - info.mx) * info.ex + (y - info.my) * info.ey) * sign;
+        if (side <= 0) return;
+        const { inside, edge } = hullDistance(sil, x, y);
+        const depth = inside ? edge : 0; // 윤곽 안쪽으로 들어간 거리 (바깥은 0)
+        if (depth >= reach) return;
+        const free = (1 - smooth01(depth / reach)) * smooth01(side / sideW) * smooth01(zoneGap[i] / keep) * fix.amount;
+        if (free > mobility[i]) mobility[i] = free;
+      });
+    });
   }
 
   /** 띠(src)를 선(lines) 근처에서 넓게 흐려 dst 에 넣는다 (겹치면 큰 값) */
@@ -508,6 +562,7 @@ export class WarpField {
     const bestRad = new Float32Array(this.count).fill(Infinity);
     this.silhouettes.forEach((hull, k) => {
       const fw = this.faceInfo[k].fw;
+      const deepHull = this.deepHulls[k]; // 고개 돌린 얼굴이면 원래 윤곽 (faceDeep 만 이걸로 잰다)
       // 얼굴 가운데 (윤곽 점들의 평균)
       const fcx = hull.reduce((a, p) => a + p.x, 0) / hull.length;
       const fcy = hull.reduce((a, p) => a + p.y, 0) / hull.length;
@@ -516,9 +571,12 @@ export class WarpField {
         // 머리카락을 미는 방향: 가장 가까운 얼굴의 가운데 → 이 정점 (얼굴 밖으로 갈수록 덜 밀리게 fw·0.6 에서 0)
         const d = inside ? 0 : dist;
         // 얼굴 안쪽 깊이 (윤곽 0 → 얼굴 폭의 EDGE_DEPTH 안쪽에서 1): 찌부할 때 얼굴 옆선은 덜 들어가게 (SQUEEZE.edgeKeep)
-        if (inside) {
-          const deep = smooth01(edge / (fw * EDGE_DEPTH));
+        const dq = deepHull ? hullDistance(deepHull, rest[i * 2], rest[i * 2 + 1]) : null;
+        if (dq ? dq.inside : inside) {
+          const deep = smooth01((dq ? dq.edge : edge) / (fw * EDGE_DEPTH));
           if (deep > this.faceDeep[i]) this.faceDeep[i] = deep;
+        }
+        if (inside) {
           // 음영도 윤곽에서 0 → 안쪽으로 SHADE.edge 에 걸쳐 1 (윤곽 밖은 음영 없는 배경이라, 윤곽까지 그늘이 있으면
           // 얼굴 테두리를 따라 어두운 띠가 뚝 끊겨 보였다)
           const sf = smooth01(edge / (fw * SHADE.edge));

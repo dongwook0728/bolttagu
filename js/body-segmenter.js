@@ -13,12 +13,14 @@
 //     볼을 늘릴 때 같이 끌려 나갔다. 배경과 옷은 AI가 서로 헷갈려도 둘 다 '빼는 것'이라 합쳐서 쓴다
 //   · 귀는 이 모델이 '얼굴 피부'로 봐서 여기서는 못 뺀다 → 귀는 warp-field.js 의 EAR 방식 그대로
 //   · 머리카락은 이미 따로 맞춰 둔 머리카락 모델(hair-segmenter.js)을 그대로 쓴다
+// 그리고 '얼굴 피부'는 고개 돌린 사진에서 먼 쪽 볼의 실제 끝선을 찾는 데 쓴다 (contour-fix.js).
+//   먼 쪽 볼은 AI 얼굴 점의 윤곽선이 실제 볼 끝보다 안쪽에 찍혀서, 늘리면 끝선이 중간에 끊겨 보였다
 //
 // 모델 입력은 256×256 이라 사진 전체를 넣으면 얼굴이 작게 들어가 경계가 거칠다.
 // 그래서 얼굴마다 주변(얼굴 폭 × 2.2 정사각형)만 잘라서, 얼굴이 기울었으면 똑바로 세워서 넣는다.
 //
 // AI 계산은 화면이 멈추지 않게 웹 워커(body-worker.js)에서 한다. 여기서는 자르기와 결과 옮겨 담기만 한다.
-// 결과는 사진과 같은 비율의 지도 두 장: data = 몸 피부일 확률, back = 배경·옷·소품일 확률 (0 ~ 255).
+// 결과는 사진과 같은 비율의 지도 세 장: data = 몸 피부일 확률, back = 배경·옷·소품일 확률, face = 얼굴 피부일 확률 (0 ~ 255).
 // 사진은 폰 밖으로 나가지 않는다 — 모델이 브라우저 안에서 돈다.
 // =============================================================
 
@@ -52,7 +54,7 @@ function getWorker() {
   return worker;
 }
 
-/** 잘라 낸 그림 한 장을 워커에 보내 '몸 피부일 확률'·'배경일 확률' 지도를 받는다 */
+/** 잘라 낸 그림 한 장을 워커에 보내 '몸 피부일 확률'·'배경일 확률'·'얼굴 피부일 확률' 지도를 받는다 */
 function segmentInWorker(bitmap) {
   return new Promise((resolve, reject) => {
     const id = nextId++;
@@ -62,10 +64,10 @@ function segmentInWorker(bitmap) {
 }
 
 /**
- * 얼굴마다 주변을 잘라서 몸(몸 피부) 지도와 배경 지도를 만든다. (잘라 낸 곳 밖은 둘 다 0 = 빼지 않음)
+ * 얼굴마다 주변을 잘라서 몸(몸 피부) 지도·배경 지도·얼굴 피부 지도를 만든다. (잘라 낸 곳 밖은 모두 0)
  * @param {HTMLCanvasElement} photo
  * @param {Array} faces 얼굴 리그 목록 (faceWidth, mouthLeft, mouthRight, mouthCenter)
- * @returns {Promise<{width:number, height:number, data:Uint8Array, back:Uint8Array}>}
+ * @returns {Promise<{width:number, height:number, data:Uint8Array, back:Uint8Array, face:Uint8Array}>}
  */
 export async function segmentBody(photo, faces) {
   const s = Math.min(1, MAP_MAX / Math.max(photo.width, photo.height));
@@ -73,6 +75,7 @@ export async function segmentBody(photo, faces) {
   const h = Math.max(1, Math.round(photo.height * s));
   const data = new Uint8Array(w * h);
   const back = new Uint8Array(w * h);
+  const face = new Uint8Array(w * h);
   // 잘라 낸 그림이 겹치는 곳은 그 그림 가운데에 더 가까운 쪽 결과를 쓴다 (가장자리는 주변을 덜 봐서 덜 정확)
   const best = new Float32Array(w * h).fill(Infinity);
 
@@ -80,18 +83,18 @@ export async function segmentBody(photo, faces) {
   crop.width = crop.height = INPUT;
   const ctx = crop.getContext('2d');
 
-  for (const face of faces) {
-    const fw = face.faceWidth;
+  for (const rig of faces) {
+    const fw = rig.faceWidth;
     // 얼굴 기울기 = 입의 가로 방향. 그만큼 돌려서 얼굴을 똑바로 세운다
-    const ex = face.mouthRight.x - face.mouthLeft.x;
-    const ey = face.mouthRight.y - face.mouthLeft.y;
+    const ex = rig.mouthRight.x - rig.mouthLeft.x;
+    const ey = rig.mouthRight.y - rig.mouthLeft.y;
     const len = Math.hypot(ex, ey) || 1;
     const c = ex / len;
     const sn = ey / len;
     const half = CROP_HALF * fw;
     // 얼굴의 '위' = (sn, -c)
-    const cx = face.mouthCenter.x + sn * CROP_UP * fw;
-    const cy = face.mouthCenter.y - c * CROP_UP * fw;
+    const cx = rig.mouthCenter.x + sn * CROP_UP * fw;
+    const cy = rig.mouthCenter.y - c * CROP_UP * fw;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, INPUT, INPUT);
@@ -101,7 +104,7 @@ export async function segmentBody(photo, faces) {
     ctx.translate(-cx, -cy);
     ctx.drawImage(photo, 0, 0);
 
-    const { width: mw, height: mh, data: skin, back: bg } = await segmentInWorker(await createImageBitmap(crop));
+    const { width: mw, height: mh, data: skin, back: bg, face: faceSkin } = await segmentInWorker(await createImageBitmap(crop));
 
     // 잘라 낸 정사각형이 지도에서 차지하는 범위 (돌아가 있으므로 넉넉히)
     const reach = half * (Math.abs(c) + Math.abs(sn));
@@ -140,8 +143,11 @@ export async function segmentBody(photo, faces) {
         const w11 = tx * ty;
         data[k] = Math.round((skin[k00] * w00 + skin[k10] * w10 + skin[k01] * w01 + skin[k11] * w11) * 255);
         back[k] = Math.round((bg[k00] * w00 + bg[k10] * w10 + bg[k01] * w01 + bg[k11] * w11) * 255);
+        if (faceSkin) {
+          face[k] = Math.round((faceSkin[k00] * w00 + faceSkin[k10] * w10 + faceSkin[k01] * w01 + faceSkin[k11] * w11) * 255);
+        }
       }
     }
   }
-  return { width: w, height: h, data, back };
+  return { width: w, height: h, data, back, face };
 }

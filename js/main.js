@@ -22,6 +22,7 @@ import { PointerInput } from './input.js';
 import { segmentHair } from './hair-segmenter.js';
 import { segmentBody } from './body-segmenter.js';
 import { findEarEdges } from './ear-edge.js';
+import { fixTurnedContours } from './contour-fix.js';
 import { savePhoto } from './capture.js';
 import { registerOffline } from './offline.js';
 import { takeSharedPhoto } from './share-target.js';
@@ -54,6 +55,12 @@ const stage = new Stage(els.stage, els.photoCanvas, els.overlayCanvas, renderer)
 const picker = new ManualPicker();
 const physics = new SkinPhysics();
 let field = null; // 현재 사진의 변형장(그물)
+let facesVersion = 0; // 얼굴 목록을 새로 만들 때마다 +1 (뒤에서 끝난 머리카락·목 결과가 지금 얼굴들 것인지 확인)
+let hairCover = null; // 지금 얼굴들의 머리카락 지도 (그물을 새로 만들면 다시 넣는다)
+let earEdges = []; // 지금 얼굴들의 볼–귀 경계 (ear-edge.js)
+// 고개 돌린 얼굴을 고친 그물로 바꾸기를 기다리는 것 { faces, body, version } (applyPendingFix).
+//   그물을 새로 만드는 데 PC에서 약 0.1초 걸려서, 볼을 만지는 중에 바꾸면 그만큼 멈칫한다 → 손을 다 떼고 볼이 제자리에 멈춘 뒤 바꾼다
+let pendingFix = null;
 
 if (renderer) renderer.onRestored = () => requestFrame();
 
@@ -101,6 +108,10 @@ function goHome() {
   state.faces = [];
   state.manualSaved = null;
   field = null;
+  facesVersion++;
+  hairCover = null;
+  earEdges = [];
+  pendingFix = null;
   physics.setFaces([]);
   setFreeze(false);
   if (renderer) renderer.clearPhoto();
@@ -239,12 +250,18 @@ async function redetect() {
 function rebuildFaces() {
   physics.setFaces(state.faces);
   setFreeze(false); // 새 얼굴(새 사진·직접 지정·AI 다시 찾기)은 고정 모드 꺼진 채로 시작
+  facesVersion++;
+  hairCover = null;
+  earEdges = [];
+  pendingFix = null;
   if (state.photo && renderer) {
     field = new WarpField(state.photo.width, state.photo.height, state.faces);
     // 귀 앞에서 실제 볼–귀 경계를 사진에서 찾아 둔다 (얼굴 층에서 귀 조각을 빼려고). 실패해도 예전처럼 동작
     try {
-      field.setEarEdges(findEarEdges(state.photo, state.faces));
+      earEdges = findEarEdges(state.photo, state.faces);
+      field.setEarEdges(earEdges);
     } catch (err) {
+      earEdges = [];
       console.warn('[귀] 경계 찾기 실패 — 예전 방식으로 진행', err);
     }
     renderer.setField(field);
@@ -265,13 +282,17 @@ function rebuildFaces() {
 async function updateHair() {
   const photo = state.photo;
   const faces = state.faces.slice();
-  const forField = field;
+  const version = facesVersion;
   try {
     const hair = await segmentHair(photo, faces);
     if (photo !== state.photo) return;
     renderer.setHairMask(hair);
-    // 머리카락이 얹힌 곳은 움직임을 부드럽게 (그사이 얼굴 목록이 바뀌어 그물을 새로 만들었으면 그쪽이 다시 부른다)
-    if (field === forField) field.setHairCover({ width: hair.width, height: hair.height, data: hair.cover });
+    // 머리카락이 얹힌 곳은 움직임을 부드럽게 (그사이 얼굴 목록이 바뀌어 그물을 새로 만들었으면 그쪽이 다시 부른다).
+    //   고개 돌린 얼굴을 고친 그물로 나중에 바꿀 때도 다시 넣도록 hairCover 에 둔다
+    if (version === facesVersion) {
+      hairCover = { width: hair.width, height: hair.height, data: hair.cover };
+      if (field) field.setHairCover(hairCover);
+    }
     stage.drawPhoto();
   } catch (err) {
     console.warn('[머리카락] 구분 실패 — 머리카락 층 없이 진행', err);
@@ -284,16 +305,61 @@ async function updateHair() {
  */
 async function updateBody() {
   const photo = state.photo;
-  const forField = field;
+  const faces = state.faces.slice();
+  const version = facesVersion;
   try {
-    const body = await segmentBody(photo, state.faces.slice());
-    if (photo !== state.photo || field !== forField) return;
+    const body = await segmentBody(photo, faces);
+    if (photo !== state.photo || version !== facesVersion || !field) return;
+    // 고개 돌린 얼굴: 같은 AI 결과의 '얼굴 피부'로 먼 쪽 볼 윤곽을 실제 볼 끝선까지 옮긴 얼굴로 그물을 다시 만든다
+    //   (contour-fix.js — 정면 얼굴이면 null). 볼을 만지는 중이면 손을 다 떼고 볼이 멈춘 뒤에 바꾼다
+    let fixed = null;
+    try {
+      fixed = fixTurnedContours(faces, body, earEdges, photo.width, photo.height);
+    } catch (err) {
+      console.warn('[윤곽] 고개 돌린 얼굴 고치기 실패 — 원래 윤곽으로 진행', err);
+    }
+    if (fixed) {
+      pendingFix = { faces: fixed, body, version };
+      if (applyPendingFix()) return;
+    }
+    // 지금 그물에도 목 빼기를 바로 넣는다 (고친 그물로 바꿀 때까지)
     field.setBodyMap(body);
     renderer.setFaceMask(field.makeFaceMask());
     stage.drawPhoto();
   } catch (err) {
     console.warn('[목] 구분 실패 — 목 빼기 없이 진행', err);
   }
+}
+
+/**
+ * 기다리던 '고개 돌린 얼굴을 고친 그물'로 바꾼다 (updateBody 가 만들어 둔 pendingFix).
+ * 볼을 잡고 있거나, 볼·톡 자국이 아직 제자리가 아니면(고정 모드로 늘려 둔 것 포함) 미룬다 → 볼이 다 돌아와 멈추면 frame 이 다시 부른다.
+ * 그물만 바뀌고 볼을 잡는 위치·크기(physics)는 그대로다.
+ * @returns {boolean} 바꿨으면 true
+ */
+function applyPendingFix() {
+  const fix = pendingFix;
+  if (!fix) return false;
+  if (fix.version !== facesVersion || !state.photo || !renderer) {
+    pendingFix = null; // 그사이 사진·얼굴이 바뀌었다
+    return false;
+  }
+  if (grabs.size > 0 || !physics.atHome) return false;
+  pendingFix = null;
+  const next = new WarpField(state.photo.width, state.photo.height, fix.faces);
+  // 볼–귀 경계는 옮긴 윤곽으로 다시 찾는다 (가까운 쪽은 윤곽이 그대로라 같은 결과)
+  try {
+    next.setEarEdges(findEarEdges(state.photo, fix.faces));
+  } catch (err) {
+    console.warn('[귀] 경계 찾기 실패 — 예전 방식으로 진행', err);
+  }
+  if (hairCover) next.setHairCover(hairCover);
+  next.setBodyMap(fix.body);
+  field = next;
+  renderer.setField(field);
+  renderer.setFaceMask(field.makeFaceMask());
+  requestFrame();
+  return true;
 }
 
 /** 브라우저가 화면을 한 번 그릴 때까지 기다린다 */
@@ -401,6 +467,8 @@ function frame(now) {
 
   // 아직 움직이는 볼이 있으면 다음 프레임도, 다 멈췄으면 쉰다(배터리 절약)
   rafId = physics.resting ? 0 : requestAnimationFrame(frame);
+  // 고개 돌린 얼굴을 고친 그물로 바꾸기가 미뤄져 있으면, 볼이 다 멈춘 지금 바꾼다 (볼이 제자리가 아니면 또 미룸)
+  if (!rafId && pendingFix) applyPendingFix();
 }
 
 // ---------------- 직접 지정 모드 ----------------

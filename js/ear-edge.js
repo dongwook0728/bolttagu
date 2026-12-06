@@ -48,7 +48,7 @@ export const EAR_EDGE = {
  * 얼굴마다 양쪽 귀 앞에서 '귀 쪽' 다각형을 찾는다.
  * @param {HTMLCanvasElement} photo
  * @param {Array} faces 얼굴 리그 목록 (landmarks, faceWidth)
- * @returns {Array<{face:number, fw:number, polygon:Array<{x:number,y:number}>}>}
+ * @returns {Array<{face:number, fw:number, polygon:Array<{x:number,y:number}>, point:number}>} point = 그쪽 귀 앞 가운데 윤곽 점 번호(234 또는 454)
  */
 export function findEarEdges(photo, faces) {
   const out = [];
@@ -58,7 +58,7 @@ export function findEarEdges(photo, faces) {
     if (!ctx) ctx = photo.getContext('2d', { willReadFrequently: true });
     for (const ids of SIDES) {
       const polygon = findSide(ctx, photo, face, ids);
-      if (polygon) out.push({ face: k, fw: face.faceWidth, polygon });
+      if (polygon) out.push({ face: k, fw: face.faceWidth, polygon, point: ids[2] });
     }
   });
   return out;
